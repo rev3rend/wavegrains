@@ -104,6 +104,23 @@ static void chord_set(int32_t semis, int on)
         prm[P_CH0 + i / 7] = (uint8_t)(prm[P_CH0 + i / 7] & ~(1u << (i % 7)));
 }
 
+static int chord_shift(int32_t semis)            /* the whole chord by semis; 0, or -1 if one would leave -24..+24 */
+{
+    uint8_t keep[7];
+    int32_t i;
+    for (i = 0; i < CH_N; i++)
+        if (chord_has(i + CH_LO) && (i + semis < 0 || i + semis >= CH_N))
+            return -1;
+    for (i = 0; i < 7; i++)
+        keep[i] = prm[P_CH0 + i];
+    for (i = 0; i < 7; i++)
+        prm[P_CH0 + i] = 0;
+    for (i = 0; i < CH_N; i++)
+        if ((keep[i / 7] >> (i % 7)) & 1u)
+            chord_set(i + CH_LO + semis, 1);
+    return 0;
+}
+
 static void chord_clear(void)
 {
     uint32_t k;

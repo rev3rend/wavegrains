@@ -640,7 +640,7 @@ static void draw_cgrid(uint32_t a)               /* the grid's octave and the ch
     char b[64], g[16];
     (void)a;
     cv_begin(240, ROW_H, T_BG);
-    snum(cat(g, "GRID "), 12 * ui.cgrid);
+    snum(cat(g, "OCT "), ui.cgrid);
     cv_text(8, 3, &AF_S, g, T_MID);
     chord_text(b, sizeof b);
     cv_text_fit(70, 3, &AF_S, b, prm[P_CHORD] ? T_THEME : T_DIM, T_BG, 162);
@@ -880,12 +880,20 @@ static void ui_knobs(void)
         s = panel_enc(KNOB_ROLE[k]);
         if (s && PAGE_KNOB[ui.page][k] != NONE)
             prm_turn(PAGE_KNOB[ui.page][k], s);
-        else if (s && ui.page == PG_CHORD && k == 1u) {   /* KNOB 2: the grid's octave */
-            char b[24];
-            int32_t g = ui.cgrid + s;
-            ui.cgrid = (int8_t)(g < -2 ? -2 : g > 2 ? 2 : g);
-            snum(cat(b, "CHORD GRID "), 12 * ui.cgrid);
-            msg(b, 0);
+        else if (s && ui.page == PG_CHORD && k == 1u) {   /* KNOB 2: the chord by octaves, the grid with it */
+            char b[48], t[40];
+            int32_t dir = s > 0 ? 1 : -1, steps = s > 0 ? s : -s, moved = 0;
+            while (steps-- && ui.cgrid + dir >= -2 && ui.cgrid + dir <= 2 && chord_shift(12 * dir) == 0) {
+                ui.cgrid = (int8_t)(ui.cgrid + dir);
+                moved = 1;
+            }
+            if (moved) {
+                ui.saved = 0;
+                chord_text(t, sizeof t);
+                cat(cat(b, "CHORD "), t);
+                msg(b, 0);
+            } else
+                msg("CHORD AT ITS LIMIT (+-24)", 0);
         } else if (s && ui.page == PG_CHORD && k == 2u) {   /* KNOB 3: clear the chord */
             chord_clear();
             ui.saved = 0;

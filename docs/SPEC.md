@@ -73,7 +73,7 @@ buttons; KNOB 1..4 always edit the four parameters of the page on screen.
 | GRAINS 2 | SHAPE | FEEDBACK | DRY/WET | STEREO |
 | RANDOM | TIME (random amount) | SIZE | PITCH | SHAPE |
 | SEED | MODE (FREE / KEYS / CLOCK) | DIVISION | KEY PITCH | INPUT |
-| CHORD | CHORD (OFF / ON) | GRID (−24..+24 in octaves) | CLEAR (any turn) | — |
+| CHORD | CHORD (OFF / ON) | OCTAVE: the chord itself by octaves, the grid with it (±2) | CLEAR (any turn) | — |
 | FLUTE | PRESSURE | EMBOUCHURE | NOISE | VELOCITY |
 | BORE | JET REFL | END REFL | DAMP | AT DEPTH |
 | BREATH | ATTACK | DECAY | SUSTAIN | RELEASE |
@@ -198,7 +198,7 @@ Parameters (knob 0..1 mapped onto the range; defaults are STK's where it has the
   | TAPE | as LO-FI, with wow & flutter and saturation | ~6 s | Beads' cassette mode |
 
   Changing the mode clears the buffer (with a short fade).
-- **Grains** (milestone 3, 2026-12-05: ported from Beads' source, MIT; `firmware/app/rec.c`): up to 32 at once (as Beads; 16 measured first on the unit: CPU 35 % with eight voices),
+- **Grains** (milestone 3, 2026-12-05: ported from Beads' source, MIT; `firmware/app/rec.c`): up to 32 at once (as Beads; measured on the unit: 16 grains and eight voices peak at CPU 35 %, 32 grains the same, ~35 %),
   each a read head with its own position, speed, envelope and pan; Hermite interpolation; level 1 / √(grains + 1);
   faded within 256 samples of the write head and stopped where it would cross it (Beads' STOP policy). A new grain
   takes the one with the least left, and the next few are faded quickly (5 ms, the gap between grains, 100 ms:
@@ -238,7 +238,9 @@ with the middle C as 0 transposition, the G above as 7 semitones." With CHORD on
 by a random amount: a grain leaves the root (PITCH) for one of the chord's intervals, picked at random, with PITCH
 RND's probability (0 %: every grain at PITCH; 100 %: every grain on a chord interval; the root is in the chord only if
 C4 was held). The chord: up to 49 intervals, −24..+24 semitones, set by holding keys on the CHORD page (above); KNOB 2
-moves the grid by octaves (−24..+24), KNOB 3 clears it. Stored with the preset (seven hidden parameters at the end of
+transposes the chord by octaves and the keys' grid with it, so the same keys stay lit and a new chord is entered at
+that octave (refused, and said, where an interval would leave ±24; it moved only the grid at first, which changed
+nothing heard: fixed 2026-12-05 after the author tried it); KNOB 3 clears it. Stored with the preset (seven hidden parameters at the end of
 the list); CHORD on / off is CC 112 (≥ 64 on). Seeded grains (SEED KEYS, KEY PITCH) keep their own transposition: the
 chord's interval comes on top. The page: the 27 keys as a keyboard, the chord's lit, the held outlined, C4 marked;
 the intervals listed ("0 +4 +7"); the keys' LEDs show the chord. Tested: C4 E4 G4 give 0 +4 +7 and no flute; a new
@@ -351,7 +353,8 @@ Each can be tested on the host and heard in the emulator.
    (the author).
 3. **The grains** (host part done 2026-12-05): Beads' engine ported (above), the randomization, stereo, FREEZE with
    grains, the seeds sounding, the delay mode at SIZE fully clockwise, the strip's grain marks and the grain count.
-   Left: CPU measured on the unit with 16 grains and 8 voices.
+   **On the unit (2026-12-05):** 16 grains and eight voices peak at CPU ~35 %, 32 (the cap since) the same;
+   "sounds great" (the author). Milestone 3 done; the grain chord (CHORD page) added on the way.
 4. **Beads' rest:** FEEDBACK with its limiter, DRY/WET, the quality modes (HI, MID, LO-FI, TAPE), delay mode.
 5. **Time:** the clock, PLAY, MIDI clock in / out, the arpeggiator and hold, SEED KEYS / CLOCK.
 6. **Presets:** the 8 factory sounds, 32 user slots, the SAVE screen, program change, revert, INIT.

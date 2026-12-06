@@ -939,17 +939,25 @@ static void chord(void)
     check("a key added while the chord is held joins it: 0 +5 +9", chord_has(9) && chord_has(5));
     fm1_in.notes = 0;
     host_frame();
-    host_turn(EN_K2, 1);                         /* the grid an octave up: C4's key is +12 */
+    host_turn(EN_K2, 1);                         /* the chord an octave up (0 +5 +9 -> +12 +17 +21), the grid with it */
     host_frame();
-    fm1_in.notes = 1u << 7;
+    check("KNOB 2: the chord itself an octave up (+12 +17 +21), the same keys lit",
+          chord_has(12) && chord_has(17) && chord_has(21) && !chord_has(0) && host_led[14 + 7] && host_led[14 + 16]);
+    host_turn(EN_K2, 1);                         /* (+21 + 12 = +33 would leave the range: refused, the chord kept) */
     host_frame();
-    check("KNOB 2: the grid an octave up (C4's key = +12)", chord_has(12) && !chord_has(0));
+    check("KNOB 2: not beyond +24 (refused, said, the chord kept)", chord_has(12) && chord_has(21) && ui.cgrid == 1 &&
+                                                                     strstr(ui.msg, "LIMIT") != 0);
+    fm1_in.notes = 1u << 7;                      /* a new chord at this grid: C4's key = +12 */
+    host_frame();
+    check("a chord entered at the grid's octave (C4's key = +12)", chord_has(12) && !chord_has(17));
     fm1_in.notes = 0;
     host_frame();
     host_turn(EN_K2, -1);
+    host_frame();
+    check("KNOB 2 back down: the chord at 0 again", chord_has(0) && !chord_has(12) && ui.cgrid == 0);
     host_turn(EN_K3, 1);
     host_frame();
-    check("KNOB 3: the chord cleared", !chord_has(12));
+    check("KNOB 3: the chord cleared", !chord_has(0) && !chord_has(12));
     fm1_in.notes = 1u << 7 | 1u << 11 | 1u << 14;
     host_frame();
     fm1_in.notes = 0;
@@ -981,6 +989,33 @@ static void chord(void)
     snprintf(m, sizeof m, "PITCH RND 100 %% on the chord: every grain on 0 / +4 / +7 (%u %u %u, other %u)", seen[0],
              seen[1], seen[2], other);
     check(m, seen[0] && seen[1] && seen[2] && !other);
+    {   /* KNOB 2 on the CHORD page: the chord an octave up, and the grains with it (x 2: 2048 / 2580 / 3069) */
+        uint32_t up = 0, off = 0;
+        ui.page = PG_CHORD;
+        host_turn(EN_K2, 1);
+        host_frame();
+        ui.page = PG_GRAINS;
+        host_frame();
+        render(FS);                              /* (the grains started before are over) */
+        for (n = 0; n < 20u; n++) {
+            render(FS / 20u);
+            for (k = 0; k < NG; k++)
+                if (!grain_done(&rec.g[k])) {
+                    int32_t sp = rec.g[k].speed;
+                    if (abs(sp - 2048) <= 3 || abs(sp - 2580) <= 3 || abs(sp - 3069) <= 3)
+                        up++;
+                    else
+                        off++;
+                }
+        }
+        snprintf(m, sizeof m, "KNOB 2 an octave up: the grains on +12 / +16 / +19 (%u, other %u)", up, off);
+        check(m, up > 0u && off == 0u);
+        ui.page = PG_CHORD;
+        host_turn(EN_K2, -1);
+        host_frame();
+        ui.page = PG_GRAINS;
+        host_frame();
+    }
     prm[P_PRND] = 0;
     render(FS);
     for (k = 0; k < NG; k++)
