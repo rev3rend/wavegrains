@@ -303,7 +303,7 @@ Parameters (knob 0..1 mapped onto the range; defaults are STK's where it has the
 
 Each can be tested on the host and heard in the emulator.
 
-1. **Skeleton** (built 2026-12-05; host tests and the emulator only, never run on an FM-1): every control and page
+1. **Skeleton** (built 2026-12-05; first run on an FM-1 with milestone 2's flute, below): every control and page
    wired (values on screen, CCs in / out, DIM / SOON where not built), the buffer strip drawn from the live recorder,
    the recorder with Beads' delay mode, FREEZE, FEEDBACK, INPUT and DRY/WET, the settings and preset records (8
    factory sounds as first sketches, 32 user slots, the SAVE screen), `app_audio_stop`. More than planned, since the
@@ -312,8 +312,10 @@ Each can be tested on the host and heard in the emulator.
    came from Blue Vocoder's seq.c.
 2. **The flute** (host part done 2026-12-05): compared against STK 5.0.1's own `Flute` (the DC blocker moved to
    STK's place, the phase delay made accurate), the register (EMBOUCHURE 0.37: C3..G#6), the tuning (±2 cents in the
-   middle, independent of EMBOUCHURE), the level. Left: the CPU of eight voices measured on the unit, and the sound
-   heard there.
+   middle, independent of EMBOUCHURE), the level. **Installed and working (2026-12-05):** the first install on an
+   FM-1 (over Blue Vocoder) started cleanly; an eight-note chord peaks at **CPU 30 %** (the whole audio ISR: eight
+   voices, the recorder, the screen's scan), so ~70 % is left for the grains and the effects; "sounds really good"
+   (the author).
 3. **The grains:** TIME / SIZE / PITCH / SHAPE / DENSITY, the randomization, stereo, FREEZE, the buffer strip's grain
    markers; CPU measured.
 4. **Beads' rest:** FEEDBACK with its limiter, DRY/WET, the quality modes (HI, MID, LO-FI, TAPE), delay mode.
