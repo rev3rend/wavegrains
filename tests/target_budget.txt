@@ -10,5 +10,5 @@ rec_block 12604
 snd_mix 20
 seq_rt 0
 arp_next 55
-grain_start 10
+grain_start 271
 grain_sort 92

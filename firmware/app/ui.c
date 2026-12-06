@@ -67,6 +67,8 @@ static struct {
     int16_t d_head, d_read, d_w0, d_w1;   /* the columns drawn: write head, read head, frozen window (-1: none) */
     uint8_t strip_full;          /* draw every column next frame */
     uint32_t seeds_seen;         /* rec.seeds as of a few frames ago: the load row lights SEED while they come */
+    int8_t cgrid;                /* the CHORD page's grid: the keys' octave there, -2..+2 (C4 = 0 at 0) */
+    uint32_t chord_keys;         /* the keys held on the CHORD page last frame */
     uint32_t seeds_t;
 } ui = {.drawn_page = 0xFF};
 
@@ -542,7 +544,8 @@ static void draw_load(uint32_t a)                /* CPU (the audio ISR), the see
 #define HINT_NAV "SELECT: PAGES \xB7 HOME: GRAINS"
 static const char *const HINT[NPAGES] = {
     "HOME AGAIN: GRAINS 2 \xB7 REC: FREEZE", "HOME AGAIN: RANDOM \xB7 SIZE MAX: DELAY",
-    "RANDOM: EACH GRAIN'S OWN \xB7 HOME: GRAINS", "KEYS: A NOTE SEEDS \xB7 CLOCK: THE TEMPO", "EDIT AGAIN: BORE", "EDIT AGAIN: FLUTE", HINT_NAV, HINT_NAV,
+    "RANDOM: EACH GRAIN'S OWN \xB7 HOME: GRAINS", "SCL AGAIN: CHORD \xB7 KEYS: A NOTE SEEDS",
+    "HOLD KEYS: THE CHORD \xB7 PITCH RND: HOW OFTEN", "EDIT AGAIN: BORE", "EDIT AGAIN: FLUTE", HINT_NAV, HINT_NAV,
     "ARP TAP: ON / OFF \xB7 ARP + PRESETS: TEMPO", "EFFECTS COME IN A LATER VERSION", "GLO AGAIN: MIDI",
     "PLAY: START / STOP \xB7 GLO AGAIN: GLOBAL"};
 
@@ -560,7 +563,7 @@ static uint32_t sig_foot(uint32_t a)
 static void draw_foot(uint32_t a)
 {
     int on = msg_on();
-    const char *s = on ? ui.msg : ui.save_on ? "SAVE: STORE \xB7 ANY OTHER BUTTON: CANCEL" :
+    const char *s = on ? ui.msg : ui.save_on ? "SAVE: STORE \xB7 OTHER BUTTONS: CANCEL" :
                     fm1_ms - ui.t0 < SPLASH_MS ? APP_NAME " " APP_VERSION : HINT[ui.page];
     (void)a;
     cv_begin(240, FOOT_H, T_BG);
@@ -602,6 +605,116 @@ static void draw_save(uint32_t a)                /* the slot, what it replaces, 
     cv_blit(0, 40);
 }
 
+/* ------------------------------------------------------------ the CHORD page --- */
+static int32_t chord_key_iv(uint32_t k) { return (int32_t)(NOTE_KEY0 + k) - 60 + 12 * ui.cgrid; }   /* key -> interval */
+
+static void chord_text(char *b, uint32_t n)      /* "0 +4 +7 +12", "NONE" */
+{
+    int32_t i;
+    char *p = b, t[8];
+    *b = 0;
+    for (i = CH_LO; i < CH_LO + CH_N; i++)
+        if (chord_has(i)) {
+            snum(t, i);
+            if ((uint32_t)(p - b) + str_len(t) + 2u >= n)
+                break;
+            if (p != b)
+                *p++ = ' ';
+            p = cat(p, t);
+        }
+    if (p == b)
+        str_cpy(b, "NONE: HOLD KEYS", n);
+}
+
+static uint32_t sig_cgrid(uint32_t a)
+{
+    uint32_t h = sig_mix(2166136261u, (uint32_t)(ui.cgrid + 8)), k;
+    (void)a;
+    for (k = 0; k < 7u; k++)
+        h = sig_mix(h, prm[P_CH0 + k]);
+    return sig_mix(h, prm[P_CHORD]);
+}
+
+static void draw_cgrid(uint32_t a)               /* the grid's octave and the chord's intervals */
+{
+    char b[64], g[16];
+    (void)a;
+    cv_begin(240, ROW_H, T_BG);
+    snum(cat(g, "GRID "), 12 * ui.cgrid);
+    cv_text(8, 3, &AF_S, g, T_MID);
+    chord_text(b, sizeof b);
+    cv_text_fit(70, 3, &AF_S, b, prm[P_CHORD] ? T_THEME : T_DIM, T_BG, 162);
+    cv_blit(0, ROW_Y + ROW_H);
+}
+
+static uint32_t sig_ckeys(uint32_t a)
+{
+    return sig_mix(sig_cgrid(a), fm1_in.notes);
+}
+
+static void draw_ckeys(uint32_t a)               /* the 27 keys F3..G5 as a keyboard: the chord's lit, held outlined */
+{
+    static const uint8_t BLACK[12] = {0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0};
+    int32_t x[27], wx = 0, h = 2 * ROW_H - 2;
+    uint32_t k, held = fm1_in.notes;
+    (void)a;
+    for (k = 0; k < 27u; k++) {                  /* white keys 15 px apart; a black one between its neighbours */
+        if (BLACK[(NOTE_KEY0 + k) % 12u])
+            x[k] = wx - 5;
+        else
+            x[k] = wx, wx += 15;
+    }
+    cv_begin(240, (uint32_t)h + 2u, T_BG);
+    for (k = 0; k < 27u; k++)
+        if (!BLACK[(NOTE_KEY0 + k) % 12u]) {
+            int on = chord_has(chord_key_iv(k));
+            cv_rect(x[k], 0, 14, h, on ? T_ACCENT : T_RAISE);
+            if ((held >> k) & 1u)
+                cv_frame(x[k], 0, 14, h, T_TEXT);
+            if (chord_key_iv(k) == 0)            /* C4 (0) */
+                cv_rect(x[k] + 5, h - 6, 4, 4, on ? T_INK : T_THEME);
+        }
+    for (k = 0; k < 27u; k++)
+        if (BLACK[(NOTE_KEY0 + k) % 12u]) {
+            int on = chord_has(chord_key_iv(k));
+            cv_rect(x[k], 0, 10, h * 3 / 5, on ? T_ACCENT : T_SURF);
+            if ((held >> k) & 1u)
+                cv_frame(x[k], 0, 10, h * 3 / 5, T_TEXT);
+        }
+    cv_blit(0, ROW_Y + 2 * ROW_H);
+}
+
+/* the keys on the CHORD page: a chord pressed after every key was up replaces the chord, keys added to it join it;
+ * setting a chord turns the grain chord on */
+static void chord_capture(void)
+{
+    uint32_t now = fm1_in.notes, down = now & ~ui.chord_keys, k;
+    char b[48], m[48];
+    if (down) {
+        if (!ui.chord_keys)
+            chord_clear();
+        for (k = 0; k < 27u; k++)
+            if ((now >> k) & 1u)
+                chord_set(chord_key_iv(k), 1);
+        if (!prm[P_CHORD]) {
+            prm[P_CHORD] = 1;
+            ccq_push(PRM_CC[P_CHORD], 127u);
+        }
+        ui.saved = 0;
+        chord_text(b, sizeof b);
+        cat(cat(m, "CHORD "), b);
+        msg(m, 0);
+    }
+    ui.chord_keys = now;
+}
+
+static const row_t ROWS_CHORD[] = {
+    {0, TOP_H, sig_top, draw_top, 0},              {PBAR_Y, PBAR_H, sig_pbar, draw_pbar, 0},
+    {ROW_Y, ROW_H, sig_param, draw_prow, 0},       {ROW_Y + ROW_H, ROW_H, sig_cgrid, draw_cgrid, 0},
+    {ROW_Y + 2 * ROW_H, 2 * ROW_H, sig_ckeys, draw_ckeys, 0},
+    {STAT_Y, 19, sig_status, draw_status, 0},      {LOAD_Y, 17, sig_load, draw_load, 0},
+    {FOOT_Y, FOOT_H, sig_foot, draw_foot, 0}};
+
 static const row_t ROWS_GRAIN[] = {
     {0, TOP_H, sig_top, draw_top, 0},              {PBAR_Y, PBAR_H, sig_pbar, draw_pbar, 0},
     {CELL_Y, CELL_H, sig_param, draw_cell, 0},     {CELL_Y + CELL_H, CELL_H, sig_param, draw_cell, 2},
@@ -631,6 +744,8 @@ static void ui_draw(void)
         rows = ROWS_SAVE, n = sizeof ROWS_SAVE / sizeof ROWS_SAVE[0];
     else if (GRAIN_PAGE(ui.page))
         rows = ROWS_GRAIN, n = sizeof ROWS_GRAIN / sizeof ROWS_GRAIN[0];
+    else if (ui.page == PG_CHORD)
+        rows = ROWS_CHORD, n = sizeof ROWS_CHORD / sizeof ROWS_CHORD[0];
     else
         rows = ROWS_PRM, n = sizeof ROWS_PRM / sizeof ROWS_PRM[0];
     if (all) {
@@ -765,6 +880,17 @@ static void ui_knobs(void)
         s = panel_enc(KNOB_ROLE[k]);
         if (s && PAGE_KNOB[ui.page][k] != NONE)
             prm_turn(PAGE_KNOB[ui.page][k], s);
+        else if (s && ui.page == PG_CHORD && k == 1u) {   /* KNOB 2: the grid's octave */
+            char b[24];
+            int32_t g = ui.cgrid + s;
+            ui.cgrid = (int8_t)(g < -2 ? -2 : g > 2 ? 2 : g);
+            snum(cat(b, "CHORD GRID "), 12 * ui.cgrid);
+            msg(b, 0);
+        } else if (s && ui.page == PG_CHORD && k == 2u) {   /* KNOB 3: clear the chord */
+            chord_clear();
+            ui.saved = 0;
+            msg("CHORD CLEARED", 0);
+        }
     }
     if ((s = panel_enc(EN_ALGO)) != 0)           /* ALGORITHM: the recorder's quality */
         prm_turn(P_QUAL, s);
@@ -870,8 +996,8 @@ static void ui_buttons(void)
         set_page(PG_BREATH);
     if (pressed & panel_mask(B_LFO))
         set_page(PG_VIB);
-    if (pressed & panel_mask(B_SCL))
-        set_page(PG_SEED);
+    if (pressed & panel_mask(B_SCL))             /* SEED, then CHORD on a second press */
+        set_page(ui.page == PG_SEED ? PG_CHORD : PG_SEED);
     if (pressed & panel_mask(B_FX))
         set_page(PG_FX);
     if (pressed & panel_mask(B_GLO))
@@ -933,8 +1059,9 @@ static void ui_leds(void)                        /* held buttons; REC frozen, SE
         fm1_led_key(panel.btn[b], panel_held(b) || (b == B_REC && rec.freeze) || (b == B_SEQ && arp.hold) ||
                                       (b == B_ARP && arp.on) || (b == B_SAVE && ui.save_on) ||
                                       (b == B_PLAY && (arp.run_pub || (arp.ext_pub && !arp.halt_pub && blink))));
-    for (k = 0; k < 27u; k++)
-        fm1_led_key(14u + k, (int)((fl.lit >> k) & 1u));
+    for (k = 0; k < 27u; k++)                    /* (the CHORD page: the chord's keys) */
+        fm1_led_key(14u + k, ui.page == PG_CHORD && !ui.save_on ? chord_has(chord_key_iv(k)) || ((fm1_in.notes >> k) & 1u)
+                                                               : (int)((fl.lit >> k) & 1u));
 }
 
 static void ui_init(void)
@@ -954,6 +1081,11 @@ static void ui_frame(void)
     ui_master();
     ui_buttons();
     ui_knobs();
+    fl.keys_mute = (uint8_t)(ui.page == PG_CHORD && !ui.save_on);   /* (the keys set the chord there, no notes) */
+    if (fl.keys_mute)
+        chord_capture();
+    else
+        ui.chord_keys = fm1_in.notes;            /* (keys held when the page opens are not a chord) */
     if (pc) {                                    /* a program change (flute.c): 0..7 F1..F8, 8..39 U01..U32 */
         fl.pc_req = 0;
         preset_msg(pc - 1u, preset_load(pc - 1u) == 0);

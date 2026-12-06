@@ -47,7 +47,8 @@ buttons; KNOB 1..4 always edit the four parameters of the page on screen.
 | EDIT | press; again | FLUTE page; again: BORE page |
 | ENV | press | BREATH page (the per-note breath envelope) |
 | LFO | press | VIBRATO page |
-| SCL | press | SEED page (what triggers grains) |
+| SCL | press; again | SEED page (what triggers grains); again: CHORD page (the grain chord) |
+| 27 keys on the CHORD page | hold | Set the grain chord instead of playing: a chord pressed after every key was up replaces it, keys added while held join it; C4 = 0, G4 = +7 (KNOB 2 shifts the grid by octaves); turns the chord on. The flute's keys are silent there (MIDI notes still play) |
 | FX | press | FX page: "SOON" (effects specified later) |
 | GLO | press; again | GLOBAL page; again: MIDI page |
 | ARP | tap | Arpeggiator on / off |
@@ -58,7 +59,7 @@ buttons; KNOB 1..4 always edit the four parameters of the page on screen.
 | SAVE | tap | SAVE screen (below) |
 | SAVE | hold ≥ 0.5 s | INIT: a plain sound (as the defaults below), shown as NEW |
 | SAVE screen | PRESETS / KNOB 1..3 / SAVE | PRESETS: the user slot U01..U32. KNOB 1: the name's cursor, KNOB 2: its letter, KNOB 3: clear. SAVE stores; any other button cancels |
-| SELECT | turn | Next / previous page: GRAINS, GRAINS 2, RANDOM, SEED, FLUTE, BORE, BREATH, VIBRATO, ARP, FX, GLOBAL, MIDI |
+| SELECT | turn | Next / previous page: GRAINS, GRAINS 2, RANDOM, SEED, CHORD, FLUTE, BORE, BREATH, VIBRATO, ARP, FX, GLOBAL, MIDI |
 | ALGORITHM | turn | Recorder quality: HI, MID, LO-FI, TAPE (below) |
 | PRESETS | turn | Browse presets F1..F8, U01..U32; loads on turn. With ARP held: the tempo 40..240 BPM |
 | KNOB 1..4 | turn | The four parameters of the page on screen |
@@ -72,6 +73,7 @@ buttons; KNOB 1..4 always edit the four parameters of the page on screen.
 | GRAINS 2 | SHAPE | FEEDBACK | DRY/WET | STEREO |
 | RANDOM | TIME (random amount) | SIZE | PITCH | SHAPE |
 | SEED | MODE (FREE / KEYS / CLOCK) | DIVISION | KEY PITCH | INPUT |
+| CHORD | CHORD (OFF / ON) | GRID (−24..+24 in octaves) | CLEAR (any turn) | — |
 | FLUTE | PRESSURE | EMBOUCHURE | NOISE | VELOCITY |
 | BORE | JET REFL | END REFL | DAMP | AT DEPTH |
 | BREATH | ATTACK | DECAY | SUSTAIN | RELEASE |
@@ -229,6 +231,20 @@ Parameters (knob 0..1 mapped onto the range; defaults are STK's where it has the
   delay mode. Seven mutations of rec.c (PITCH, reverse, DENSITY's sides, the pan, the KEYS gate, KEY PITCH, the
   limiter) each fail it.
 
+### The grain chord (CHORD page; added 2026-12-05, asked for by the author)
+
+"Imagine a screen where I could play a chord on the keyboard and those would be the pitch intervals of the grains,
+with the middle C as 0 transposition, the G above as 7 semitones." With CHORD on, PITCH RND no longer detunes a grain
+by a random amount: a grain leaves the root (PITCH) for one of the chord's intervals, picked at random, with PITCH
+RND's probability (0 %: every grain at PITCH; 100 %: every grain on a chord interval; the root is in the chord only if
+C4 was held). The chord: up to 49 intervals, −24..+24 semitones, set by holding keys on the CHORD page (above); KNOB 2
+moves the grid by octaves (−24..+24), KNOB 3 clears it. Stored with the preset (seven hidden parameters at the end of
+the list); CHORD on / off is CC 112 (≥ 64 on). Seeded grains (SEED KEYS, KEY PITCH) keep their own transposition: the
+chord's interval comes on top. The page: the 27 keys as a keyboard, the chord's lit, the held outlined, C4 marked;
+the intervals listed ("0 +4 +7"); the keys' LEDs show the chord. Tested: C4 E4 G4 give 0 +4 +7 and no flute; a new
+chord replaces, an added key joins; the grid; clear; PITCH RND 100 % puts every grain on 0 / +4 / +7 (all three),
+0 % at the root, CHORD off detunes freely again; kept with the preset.
+
 ### Seeding (SEED page)
 
 - MODE FREE: DENSITY only, always running. KEYS: each note-on (keys, MIDI, the arp) seeds a grain, and DENSITY runs
@@ -279,6 +295,7 @@ Parameters (knob 0..1 mapped onto the range; defaults are STK's where it has the
   | VIBRATO | RATE 76, DEPTH 77, DELAY 78 |
   | ARP | MODE 102, RATE 103, OCTAVES 104, GATE 105, TEMPO 106 |
   | Quality | 9 |
+  | CHORD (on / off, ≥ 64) | 112 |
   | Switches (≥ 64 on) | FREEZE 80, ARP 107, HOLD 108 |
   | Standard | 1 mod wheel: + vibrato depth; 64 sustain: hold; 120 / 123: all notes off |
 

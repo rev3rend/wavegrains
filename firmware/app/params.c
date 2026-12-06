@@ -20,12 +20,15 @@ enum {
     P_MCHAN, P_CLKSRC, P_CLKOUT, P_MIDIOUT,      /* MIDI */
     P_TEMPO,                                     /* the internal tempo, BPM (ARP held + PRESETS) */
     P_OCT,                                       /* the keys' octave, 0..4 = -2..+2 */
+    P_CHORD,                                     /* the grain chord: OFF / ON (CHORD page) */
+    P_CH0, P_CH1, P_CH2, P_CH3, P_CH4, P_CH5, P_CH6,   /* its intervals, -24..+24 semitones: 49 bits, 7 a byte (no
+                                                  * page, no CC: set by the keys on the CHORD page) */
     NPRM
 };
 /* how a value is shown (prm_text, ui.c) */
 enum { F_N01, F_ENUM, F_SEMI, F_CENT, F_HZ, F_MS, F_PCT, F_OCTN, F_BPM, F_MCH, F_DENS, F_SIZE, F_TIME, F_X2, F_JET,
        F_NOISE, F_POLE, F_X05, F_VDEP, F_SEC, F_ST, F_INT };
-enum { PG_GRAINS, PG_GRAINS2, PG_RANDOM, PG_SEED, PG_FLUTE, PG_BORE, PG_BREATH, PG_VIB, PG_ARP, PG_FX, PG_GLO, PG_MIDI,
+enum { PG_GRAINS, PG_GRAINS2, PG_RANDOM, PG_SEED, PG_CHORD, PG_FLUTE, PG_BORE, PG_BREATH, PG_VIB, PG_ARP, PG_FX, PG_GLO, PG_MIDI,
        NPAGES };
 #define PF_SOUND 1u              /* a preset's (the rest: the settings record) */
 
@@ -74,7 +77,39 @@ static const prm_t PRM[NPRM] = {
     [P_CLKOUT] = {"CLOCK OUT", 0, 1, 1, F_ENUM, 0, ONOFF_N}, [P_MIDIOUT] = {"MIDI OUT", 0, 1, 1, F_ENUM, 0, ONOFF_N},
     [P_TEMPO] = {"TEMPO", 40, 240, 120, F_BPM, 0, 0},
     [P_OCT] = {"OCTAVE", 0, 4, 2, F_OCTN, 0, 0},
+    [P_CHORD] = {"CHORD", 0, 1, 0, F_ENUM, S, ONOFF_N},
+    [P_CH0] = {"CHORD BITS", 0, 127, 0, F_INT, S, 0}, [P_CH1] = {"CHORD BITS", 0, 127, 0, F_INT, S, 0},
+    [P_CH2] = {"CHORD BITS", 0, 127, 0, F_INT, S, 0}, [P_CH3] = {"CHORD BITS", 0, 127, 0, F_INT, S, 0},
+    [P_CH4] = {"CHORD BITS", 0, 127, 0, F_INT, S, 0}, [P_CH5] = {"CHORD BITS", 0, 127, 0, F_INT, S, 0},
+    [P_CH6] = {"CHORD BITS", 0, 127, 0, F_INT, S, 0},
 };
+
+/* the grain chord's intervals (P_CH0..P_CH6): bit i = the interval i - 24 semitones, 7 bits a byte */
+#define CH_LO (-24)
+#define CH_N 49
+static int chord_has(int32_t semis)
+{
+    int32_t i = semis - CH_LO;
+    return i >= 0 && i < CH_N && ((prm[P_CH0 + i / 7] >> (i % 7)) & 1u);
+}
+
+static void chord_set(int32_t semis, int on)
+{
+    int32_t i = semis - CH_LO;
+    if (i < 0 || i >= CH_N)
+        return;
+    if (on)
+        prm[P_CH0 + i / 7] = (uint8_t)(prm[P_CH0 + i / 7] | 1u << (i % 7));
+    else
+        prm[P_CH0 + i / 7] = (uint8_t)(prm[P_CH0 + i / 7] & ~(1u << (i % 7)));
+}
+
+static void chord_clear(void)
+{
+    uint32_t k;
+    for (k = 0; k < 7u; k++)
+        prm[P_CH0 + k] = 0;
+}
 #undef S
 
 /* MIDI CC for each parameter (0: none), in and out: 0..127 onto the parameter's range (prm_from_cc / prm_to_cc).
@@ -91,6 +126,7 @@ static const uint8_t PRM_CC[NPRM] = {
     [P_VRATE] = 76, [P_VDEPTH] = 77, [P_VDELAY] = 78,
     [P_ARPMODE] = 102, [P_ARPRATE] = 103, [P_ARPOCT] = 104, [P_ARPGATE] = 105, [P_TEMPO] = 106,
     [P_QUAL] = 9,
+    [P_CHORD] = 112,
 };
 #define CC_MOD 1                 /* the mod wheel: + vibrato depth */
 #define CC_SUSTAIN 64            /* the sustain pedal: hold while down */
@@ -111,11 +147,11 @@ static uint32_t prm_to_cc(uint32_t id)           /* the parameter -> 0..127 (rou
 }
 
 #define NONE 0xFFu
-static const char *const PAGE_NAME[NPAGES] = {"GRAINS", "GRAINS 2", "RANDOM", "SEED", "FLUTE", "BORE", "BREATH",
+static const char *const PAGE_NAME[NPAGES] = {"GRAINS", "GRAINS 2", "RANDOM", "SEED", "CHORD", "FLUTE", "BORE", "BREATH",
                                               "VIBRATO", "ARP", "FX", "GLOBAL", "MIDI"};
 static const uint8_t PAGE_KNOB[NPAGES][4] = {
     {P_TIME, P_SIZE, P_PITCH, P_DENS},      {P_SHAPE, P_FDBK, P_WET, P_STEREO},  {P_TRND, P_SRND, P_PRND, P_HRND},
-    {P_SMODE, P_SDIV, P_KPITCH, P_INPUT},   {P_PRESS, P_EMB, P_NOISE, P_VELS},   {P_JREFL, P_EREFL, P_DAMP, P_ATDEP},
+    {P_SMODE, P_SDIV, P_KPITCH, P_INPUT},   {P_CHORD, NONE, NONE, NONE},         {P_PRESS, P_EMB, P_NOISE, P_VELS},   {P_JREFL, P_EREFL, P_DAMP, P_ATDEP},
     {P_ATK, P_DEC, P_SUS, P_REL},           {P_VRATE, P_VDEPTH, P_VDELAY, NONE},
     {P_ARPMODE, P_ARPRATE, P_ARPOCT, P_ARPGATE}, {NONE, NONE, NONE, NONE},
     {P_TUNE, P_BEND, P_VOL, P_VOICES},      {P_MCHAN, P_CLKSRC, P_CLKOUT, P_MIDIOUT}};

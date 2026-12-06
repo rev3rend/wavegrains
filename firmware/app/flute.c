@@ -77,6 +77,7 @@ static struct {
     float vib_ph;                /* the vibrato's phase, 0..1 */
     volatile uint8_t stop_req;   /* app_audio_stop: every voice silent and forgotten */
     volatile uint8_t pc_req;     /* ISR -> main loop: a program change received, + 1 (data.c loads it) */
+    volatile uint8_t keys_mute;  /* main loop -> ISR: the keys set the grain chord (CHORD page), not notes */
     volatile uint8_t sounding;   /* voices sounding (the screen) */
     volatile uint32_t lit;       /* the note keys that sound (their LEDs) */
 } fl;
@@ -305,9 +306,9 @@ static __attribute__((noinline)) void fl_stop(void)
 /* the notes: keys, MIDI, hold (SEQ or the sustain pedal), the arp -> the voices' gates, MIDI out */
 static __attribute__((noinline)) void fl_notes(uint32_t n)
 {
-    uint32_t phys[4], in[4], want[4], out[4], w, i, hold = arp.hold;
-    if (fm1_in.notes != fl.keys)
-        fl_keys(fm1_in.notes);
+    uint32_t phys[4], in[4], want[4], out[4], w, i, hold = arp.hold, keys = fl.keys_mute ? 0u : fm1_in.notes;
+    if (keys != fl.keys)
+        fl_keys(keys);
     for (w = 0; w < 4u; w++)
         phys[w] = fl.keyset[w] | fl.midiset[w];
     arp.hold = (uint8_t)(hold || fl.sustain);    /* (the pedal holds as SEQ does, while down) */

@@ -299,11 +299,17 @@ static void controls(void)
     check("SAVE held: INIT (NEW), the screen not opened", dat.is_new && !ui.save_on && prm[P_NOISE] == PRM[P_NOISE].def);
     host_frame();
     host_png("build/shots/init_new.png");
+    host_clipped = 0;
     tap(B_SAVE);
     check("SAVE tap: the SAVE screen", ui.save_on);
-    host_frame();
+    frames(200);                                 /* (the footer's message gone: its own hint drawn) */
     host_png("build/shots/save_screen.png");
-    check("SAVE screen: drawn, nothing cut", ink_rows(40, 160) > 60u && host_clipped == 0u);
+    {
+        char m[96];
+        snprintf(m, sizeof m, "SAVE screen: drawn, nothing cut, its footer too (%u, %s)", host_clipped,
+                 host_clip_what ? host_clip_what : "-");
+        check(m, ink_rows(40, 160) > 60u && host_clipped == 0u);
+    }
     tap(B_PLAY);
     check("SAVE screen: another button cancels", !ui.save_on && strstr(ui.msg, "CANCEL") != 0);
     render(CTL);
@@ -898,6 +904,116 @@ static void recorder(void)
     quiet();
 }
 
+/* the grain chord (CHORD page): the keys set the intervals; PITCH RND picks from them */
+static void chord(void)
+{
+    uint32_t k, pkt, sent = 0, seen[3] = {0, 0, 0}, other = 0, root = 0, n;
+    char m[96];
+    quiet();
+    goto_page(PG_SEED);
+    host_clipped = 0;                            /* (the lint counts from here: this page's own) */
+    tap(B_SCL);
+    check("SCL on SEED: the CHORD page", ui.page == PG_CHORD);
+    while (host_midi_out(&pkt))
+        ;
+    fm1_in.notes = 1u << 7 | 1u << 11 | 1u << 14;   /* C4 E4 G4 */
+    host_frame();
+    render(FS / 2u);
+    host_frame();
+    while (host_midi_out(&pkt))
+        sent |= ((pkt >> 8) & 0xF0u) == 0x90u;
+    check("CHORD page: C4 E4 G4 held set the chord 0 +4 +7, and turn it on",
+          prm[P_CHORD] == 1u && chord_has(0) && chord_has(4) && chord_has(7) && !chord_has(2) && !chord_has(12));
+    check("CHORD page: the keys play no flute and send no notes", fl.sounding == 0u && peak(buf, FS / 2u) == 0 && !sent);
+    check("CHORD page: the chord's keys lit", host_led[14 + 7] && host_led[14 + 11] && host_led[14 + 14] && !host_led[14 + 9]);
+    host_png("build/shots/chord.png");
+    snprintf(m, sizeof m, "CHORD page: drawn, nothing cut (%u, %s)", host_clipped, host_clip_what ? host_clip_what : "-");
+    check(m, host_clipped == 0u && strstr(ui.msg, "0 +4 +7") != 0);
+    fm1_in.notes = 0;
+    host_frame();
+    fm1_in.notes = 1u << 7 | 1u << 12;           /* a new chord after every key was up: C4 F4 replaces it */
+    host_frame();
+    check("a new chord (keys up between) replaces the old: 0 +5", chord_has(0) && chord_has(5) && !chord_has(4));
+    fm1_in.notes |= 1u << 16;                    /* A4 added while held: joins */
+    host_frame();
+    check("a key added while the chord is held joins it: 0 +5 +9", chord_has(9) && chord_has(5));
+    fm1_in.notes = 0;
+    host_frame();
+    host_turn(EN_K2, 1);                         /* the grid an octave up: C4's key is +12 */
+    host_frame();
+    fm1_in.notes = 1u << 7;
+    host_frame();
+    check("KNOB 2: the grid an octave up (C4's key = +12)", chord_has(12) && !chord_has(0));
+    fm1_in.notes = 0;
+    host_frame();
+    host_turn(EN_K2, -1);
+    host_turn(EN_K3, 1);
+    host_frame();
+    check("KNOB 3: the chord cleared", !chord_has(12));
+    fm1_in.notes = 1u << 7 | 1u << 11 | 1u << 14;
+    host_frame();
+    fm1_in.notes = 0;
+    host_frame();
+
+    /* the grains on the chord: a frozen A4, PITCH RND 100 %: every grain on 0, +4 or +7, all three heard */
+    tap(B_HOME);                                 /* (leaving the page: the keys play again) */
+    record_a4(FS / 2u);
+    rec.freeze = 1;
+    prm[P_WET] = 100;
+    prm[P_DENS] = 10;
+    prm[P_SIZE] = 60;
+    prm[P_PRND] = 100;
+    for (n = 0; n < 40u; n++) {
+        render(FS / 20u);
+        for (k = 0; k < NG; k++)
+            if (!grain_done(&rec.g[k])) {
+                int32_t sp = rec.g[k].speed;
+                if (abs(sp - 1024) <= 2)
+                    seen[0]++;
+                else if (abs(sp - 1290) <= 2)    /* 2^(4/12) x 1024 */
+                    seen[1]++;
+                else if (abs(sp - 1534) <= 2)    /* 2^(7/12) x 1024 */
+                    seen[2]++;
+                else
+                    other++;
+            }
+    }
+    snprintf(m, sizeof m, "PITCH RND 100 %% on the chord: every grain on 0 / +4 / +7 (%u %u %u, other %u)", seen[0],
+             seen[1], seen[2], other);
+    check(m, seen[0] && seen[1] && seen[2] && !other);
+    prm[P_PRND] = 0;
+    render(FS);
+    for (k = 0; k < NG; k++)
+        if (!grain_done(&rec.g[k]))
+            root += abs(rec.g[k].speed - 1024) > 2;
+    check("PITCH RND 0 on the chord: every grain at the root", root == 0u);
+    prm[P_CHORD] = 0;                            /* off: PITCH RND detunes freely again */
+    prm[P_PRND] = 100;
+    render(FS);
+    for (k = 0, other = 0; k < NG; k++)
+        if (!grain_done(&rec.g[k])) {
+            int32_t sp = rec.g[k].speed;
+            other += abs(sp - 1024) > 2 && abs(sp - 1290) > 2 && abs(sp - 1534) > 2;
+        }
+    check("CHORD off: PITCH RND detunes freely again", other > 0u);
+    rec.freeze = 0;
+    prm[P_PRND] = 0;
+    prm[P_CHORD] = 1;
+    {   /* stored with the preset: saved into U02, a power cycle, back */
+        tap(B_SAVE);
+        host_turn(EN_PRESET, 1);
+        host_frame();
+        tap(B_SAVE);
+        power_cycle();
+        check("the chord is kept with its preset (U02: on, 0 +4 +7)", dat.cur == NFACT + 1u && prm[P_CHORD] == 1u &&
+                                                                      chord_has(0) && chord_has(4) && chord_has(7));
+        host_nor_erase();
+        power_cycle();
+        check("a fresh unit: no chord", prm[P_CHORD] == 0u && !chord_has(0));
+    }
+    quiet();
+}
+
 /* ---------------------------------------------------------------- MIDI --- */
 static void midi(void)
 {
@@ -987,6 +1103,7 @@ int main(void)
     stored();
     sound();
     recorder();
+    chord();
     midi();
     puts(failed ? "APP TEST FAILED" : "app test passed");
     return failed ? 1 : 0;

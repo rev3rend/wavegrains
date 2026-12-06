@@ -12,6 +12,7 @@
  *             STEREO; Hermite interpolation; faded near the write head and stopped where it would cross it
  *   steal     up to NG (32) grains; a new one takes the one with the least left, and the next few are faded quickly
  *             (Beads' crossfades: 5 ms, the gap between grains, 100 ms) so the texture does not break
+ *   chord     the grain chord (CHORD page): PITCH RND picks one of its intervals instead of a random detune
  *   triggers  DENSITY: below the centre a regular pulse (slow at the centre, 130 Hz fully left), above it random
  *             (Poisson-like, up to 65 Hz), none at the centre. SEED FREE: always; KEYS: each note-on seeds a grain
  *             (transposed by KEY PITCH x the note - C4) and the density runs only while a note is held (Beads' gate
@@ -198,6 +199,27 @@ static FM1_FPU __attribute__((noinline)) void grain_sort(void)
     rec.interval = 0;
 }
 
+/* PITCH RND for one grain: Beads' (+- 24 semitones x the amount, uniform); with the grain chord on (CHORD page) a
+ * grain instead leaves the root for one of the chord's intervals, picked at random, with the amount's probability
+ * (0 %: every grain at PITCH; 100 %: every grain on a chord interval) */
+static FM1_FPU float rec_pitch_rnd(void)
+{
+    float amt = 0.01f * (float)prm[P_PRND];
+    int32_t n = 0, i, k;
+    if (!prm[P_CHORD])
+        return (2.0f * r_uni() - 1.0f) * 24.0f * amt;
+    for (i = 0; i < CH_N; i++)
+        n += chord_has(i + CH_LO);
+    if (!n || r_uni() >= amt)
+        return 0.0f;
+    k = (int32_t)(r_uni() * (float)n);
+    k = k >= n ? n - 1 : k;
+    for (i = 0; i < CH_N; i++)
+        if (chord_has(i + CH_LO) && k-- == 0)
+            return (float)(i + CH_LO);
+    return 0.0f;
+}
+
 /* a new grain (Beads' DelayGranularPlayer::Render on a trigger): the knobs, randomized, into prio[0] */
 static FM1_FPU __attribute__((noinline)) void grain_start(float transpose, float regularity, float frac)
 {
@@ -205,8 +227,7 @@ static FM1_FPU __attribute__((noinline)) void grain_start(float transpose, float
     float size = r_param01(0.01f * (float)prm[P_SIZE], 0.01f * (float)prm[P_SRND]);
     float time = r_param01(0.01f * (float)prm[P_TIME], 0.01f * (float)prm[P_TRND]);
     float shape = r_param01(0.01f * (float)prm[P_SHAPE], 0.01f * (float)prm[P_HRND]);
-    float semis = ((float)prm[P_PITCH] - 24.0f) + (2.0f * r_uni() - 1.0f) * 24.0f * 0.01f * (float)prm[P_PRND] +
-                  transpose;
+    float semis = ((float)prm[P_PITCH] - 24.0f) + transpose + rec_pitch_rnd();
     int reverse = size < 0.3333333f, n = 0;
     float shortness, dur, speed, cons, delay, amp, spread, pan, u;
     uint32_t k;
