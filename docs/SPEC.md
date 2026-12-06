@@ -342,6 +342,11 @@ Note: at DRIVE 1 the −70 dB threshold squashes hard and the × 7 make-up does 
   GLOBAL and MIDI settings have no CCs.
 - **Clock and transport:** in over USB and TRS (start / stop / continue / clock), out over USB with CLOCK OUT.
 - TRS MIDI IN on by default.
+- **The USB name** (added 2026-12-07, as the author's other firmwares): the FM-1 identifies itself as **"Wavegrains
+  FM-1"** (the USB product string: the MIDI port's name on the computer). It keeps "FM-1": the installers
+  (`tools/fm1_install.py`, the web installer) find the unit by "FM-1" or "Felucca" in its name. The update loader keeps
+  "Felucca Update". macOS may show a name it saw before for the same USB device until it forgets it. Tested
+  (`tests/usb_desc_test.c`): the string as a host reads it, and the installers' filter matching it.
 
 ## Accessibility (milestone 7, built 2026-12-06)
 

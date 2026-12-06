@@ -355,6 +355,27 @@ int main(void)
                               : rates == 1 && r0 == 44100 && maxp == 184);
     }
 
+    /* ---- the product name: "Wavegrains FM-1", a string descriptor as a host reads it; and it still matches the
+     * installers' port filter (web/fm1ota.js, tools/fm1_install.py: fm-1|felucca|ota|composite|sinco|usb-midi) ---- */
+    {
+        static const char WANT[] = "Wavegrains FM-1";
+        const uint8_t *sd;
+        uint16_t sl;
+        char got[64];
+        uint32_t k, m = 0;
+        int ok = get_desc(0x0302, &sd, &sl) && sl == sd[0] && sd[1] == 3u && sl == 2u + 2u * (sizeof WANT - 1u);
+        for (k = 2; ok && k + 1u < sl && m + 1u < sizeof got; k += 2) {
+            ok = sd[k + 1] == 0;
+            got[m++] = (char)sd[k];
+        }
+        got[m] = 0;
+        snprintf(name, sizeof name, "product name \"%s\" (UTF-16LE, bLength %u)", got, ok ? sd[0] : 0u);
+        check(name, ok && !strcmp(got, WANT));
+        for (k = 0; got[k]; k++)
+            if (got[k] >= 'A' && got[k] <= 'Z')
+                got[k] = (char)(got[k] - 'A' + 'a');
+        check("  the installers' port filter matches it (\"fm-1\")", strstr(got, "fm-1") != NULL);
+    }
     /* ---- macOS: the IOUSBHostDevice personalities (macOS 27.2 kext Info.plists; -1 = "*") ---- */
     {
         static const struct { const char *drv; int cls, sub, proto; } P[] = {
