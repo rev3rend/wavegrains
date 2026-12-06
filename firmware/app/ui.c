@@ -207,6 +207,9 @@ static void prm_text(char *b, uint32_t id)
     }
     case F_X2: fix(b, 2u * v, 100u); break;      /* 0 .. 2.00 */
     case F_SQ: cat(fix(b, 10u + (2u * v + 2u) / 5u, 10u), ":1"); break;   /* SQUISH 1.0 .. 5.0 : 1 */
+    case F_PRATE: cat(fix(b, (PRATE_MHZ[v] + 5u) / 10u, 100u), " HZ"); break;   /* PHASER RATE 0 .. 5.00 Hz */
+    case F_PFB: fix(b, 50u + (49u * v + 50u) / 100u, 100u); break;            /* PHASER FEEDBACK 0.50 .. 0.99 */
+    case F_ETIME: ms_text(b, (dly_ms_x10(v) + 5u) / 10u); break;               /* DELAY TIME 10 .. 750 ms */
     case F_DB70: cat(snum(b, (int32_t)v - 70), " DB"); break;              /* OUTPUT -70 .. +15 dB */
     case F_MHZ: {                                /* TONE: the MIDI note as Hz (mtof) */
         uint32_t mhz = v >= 69u ? exp2_q((v - 69u) * 100u / 12u, 440000u) : exp2_neg((69u - v) * 100u / 12u, 440000u);
@@ -563,8 +566,8 @@ static const char *const HINT[NPAGES] = {
     "HOME AGAIN: GRAINS 2 \xB7 REC: FREEZE", "HOME AGAIN: RANDOM \xB7 SIZE MAX: DELAY",
     "RANDOM: EACH GRAIN'S OWN \xB7 HOME: GRAINS", "SCL AGAIN: CHORD \xB7 KEYS: A NOTE SEEDS",
     "HOLD KEYS: THE CHORD \xB7 OCT-/+: THE KEYS' OCTAVE", "EDIT AGAIN: BORE", "EDIT AGAIN: FLUTE", HINT_NAV, HINT_NAV,
-    "ARP TAP: ON / OFF \xB7 ARP + PRESETS: TEMPO", "FX AGAIN: FX 2 (THE INSERT)", "PRE: THE FLUTE \xB7 POST: THE OUTPUT",
-    "GLO AGAIN: MIDI",
+    "ARP TAP: ON / OFF \xB7 ARP + PRESETS: TEMPO", "FX AGAIN: PHASER", "FX AGAIN: DELAY \xB7 ON: FX SETUP",
+    "FX AGAIN: FX SETUP \xB7 MIX 0: OFF", "FX AGAIN: DISTORTION", "GLO AGAIN: MIDI",
     "PLAY: START / STOP \xB7 GLO AGAIN: GLOBAL"};
 
 static uint32_t sig_foot(uint32_t a)
@@ -1022,8 +1025,8 @@ static void ui_buttons(void)
         set_page(PG_VIB);
     if (pressed & panel_mask(B_SCL))             /* SEED, then CHORD on a second press */
         set_page(ui.page == PG_SEED ? PG_CHORD : PG_SEED);
-    if (pressed & panel_mask(B_FX))              /* DISTORTION, then FX 2 (its insert) */
-        set_page(ui.page == PG_FX ? PG_FX2 : PG_FX);
+    if (pressed & panel_mask(B_FX))              /* DISTORTION, PHASER, DELAY, FX SETUP, round */
+        set_page(ui.page == PG_FX ? PG_PHASER : ui.page == PG_PHASER ? PG_DELAY : ui.page == PG_DELAY ? PG_FXS : PG_FX);
     if (pressed & panel_mask(B_GLO))
         set_page(ui.page == PG_GLO ? PG_MIDI : PG_GLO);
     if (pressed & panel_mask(B_PLAY)) {          /* the transport (seq.c seq_clock) */

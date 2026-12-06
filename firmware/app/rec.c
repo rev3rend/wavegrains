@@ -55,7 +55,7 @@ enum { Q_HI, Q_MID, Q_LOFI, Q_TAPE };
 
 static int16_t rec_mem[REC_N16] __attribute__((section(".pool")));   /* 192 KB: int16 (HI, MID) or mu-law bytes */
 #define REC_U8 ((uint8_t *)rec_mem)
-static float rec_wf[2][WF_N] __attribute__((section(".pool")));      /* 8 KB: TAPE's wow & flutter */
+static float rec_wf[2][WF_N];                    /* 8 KB: TAPE's wow & flutter (RAM: the pool is the delay's) */
 static float mu_tab[256];                        /* mu-law byte -> -1..1 (rec_init) */
 
 /* 4-pole Butterworth low-pass at 9 kHz (44.1 kHz): two biquads (python, RBJ cookbook, Q 0.5412 and 1.3066) */

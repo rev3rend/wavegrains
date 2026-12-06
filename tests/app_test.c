@@ -234,7 +234,11 @@ static void controls(void)
     check("FX: DISTORTION (DRIVE, SQUISH, TONE, OUTPUT)", ui.page == PG_FX && ink_rows(ROW_Y, ROW_Y + 4u * ROW_H) > 60u);
     host_png("build/shots/fx_distortion.png");
     tap(B_FX);
-    check("FX again: FX 2 (the INSERT)", ui.page == PG_FX2);
+    check("FX again: PHASER", ui.page == PG_PHASER);
+    tap(B_FX);
+    check("FX again: DELAY", ui.page == PG_DELAY);
+    tap(B_FX);
+    check("FX again: FX SETUP (the inserts and modes)", ui.page == PG_FXS);
     tap(B_FX);
     check("FX again: DISTORTION", ui.page == PG_FX);
     tap(B_GLO);
@@ -1393,6 +1397,156 @@ static void timing(void)
     quiet();
 }
 
+/* the PHASER and the DELAY in the chain (fx.c fx_tail; the phaser's own sound: tests/phaser_test.c) */
+static float ef_l[4u * FS], ef_r[4u * FS];
+
+static void ef_run(uint32_t frames_n)            /* fx_tail over ef_l / ef_r, a block at a time */
+{
+    uint32_t i;
+    for (i = 0; i + CTL <= frames_n; i += CTL)
+        fx_tail(&ef_l[i], &ef_r[i], CTL);
+}
+
+static uint32_t ef_peak_at(const float *x, uint32_t from, uint32_t to, float *pk)   /* where the largest |x| is */
+{
+    uint32_t i, at = from;
+    float m = 0;
+    for (i = from; i < to; i++)
+        if (fabsf(x[i]) > m)
+            m = fabsf(x[i]), at = i;
+    if (pk)
+        *pk = m;
+    return at;
+}
+
+static void ef_clear(void)                       /* the delay's lines and filters silent (as at boot), the controls */
+{
+    memset(dly_buf, 0, sizeof dly_buf);
+    memset(&dly, 0, sizeof dly);
+    memset(ef_l, 0, sizeof ef_l);
+    memset(ef_r, 0, sizeof ef_r);
+    prm[P_PMODE] = 0;
+    prm[P_ESYNC] = 0;
+    prm[P_EMODE] = 0;
+    prm[P_ETONE] = 100;
+    prm[P_EFB] = 0;
+    prm[P_EMIX] = 100;
+}
+
+static void effects(void)
+{
+    uint32_t at, d;
+    float p1, p2, p3;
+    char m[120];
+    ef_clear();                                  /* TIME 50 %: 10 ms x 75^0.5 = 86.6 ms = 3820 samples */
+    prm[P_ETIME] = 50;
+    ef_l[100] = ef_r[100] = 0.8f;                /* an impulse */
+    ef_run(FS / 2u);
+    d = (dly_ms_x10(50) * 441u + 50u) / 100u * 1u;   /* (ms x 10 -> samples at 44.1 kHz) */
+    at = ef_peak_at(ef_l, 400, FS / 2u, &p1);
+    snprintf(m, sizeof m, "DELAY 86.6 ms: the echo where TIME says (%u samples after, expected ~%u)", at - 100u, d);
+    check(m, at - 100u + 12u >= d && at - 100u <= d + 12u && p1 > 0.05f);   /* (an impulse through the 9 kHz filters: ~0.14) */
+    ef_clear();                                  /* FEEDBACK 50 %: a second echo at 2 x TIME, half as loud */
+    prm[P_ETIME] = 50;
+    prm[P_EFB] = 50;
+    ef_l[100] = ef_r[100] = 0.8f;
+    ef_run(FS / 2u);
+    ef_peak_at(ef_l, 400, 100u + d + d / 2u, &p1);
+    ef_peak_at(ef_l, 100u + d + d / 2u, 100u + 2u * d + d / 2u, &p2);
+    snprintf(m, sizeof m, "DELAY FEEDBACK 50 %%: the second echo at half the first (%.2f)", p2 / p1);
+    check(m, fabsf(p2 / p1 - 0.5f) < 0.08f);
+    ef_clear();                                  /* PING-PONG: the echoes alternate sides, starting left */
+    prm[P_ETIME] = 50;
+    prm[P_EFB] = 80;
+    prm[P_EMODE] = 1;
+    ef_l[100] = 0.8f;
+    ef_run(FS / 2u);
+    {
+        float l1, r1, l2, r2;
+        ef_peak_at(ef_l, 100u + d / 2u, 100u + d + d / 2u, &l1);
+        ef_peak_at(ef_r, 100u + d / 2u, 100u + d + d / 2u, &r1);
+        ef_peak_at(ef_l, 100u + d + d / 2u, 100u + 2u * d + d / 2u, &l2);
+        ef_peak_at(ef_r, 100u + d + d / 2u, 100u + 2u * d + d / 2u, &r2);
+        snprintf(m, sizeof m, "DELAY PING-PONG: left, then right (%.2f %.2f | %.2f %.2f)", l1, r1, l2, r2);
+        check(m, l1 > 0.1f && r1 < 0.01f && r2 > 0.1f && l2 < 0.01f);
+    }
+    ef_clear();                                  /* STEREO: a left impulse echoes on the left only */
+    prm[P_ETIME] = 50;
+    prm[P_EFB] = 80;
+    ef_l[100] = 0.8f;
+    ef_run(FS / 2u);
+    ef_peak_at(ef_r, 400, FS / 2u, &p3);
+    check("DELAY STEREO: each side its own (a left impulse, nothing right)", p3 < 0.001f);
+    {   /* TONE: 0 % darkens the repeats: a burst of 5 kHz, its fourth echo much quieter than at 100 % */
+        float lvl[2];
+        uint32_t t, i;
+        for (t = 0; t < 2u; t++) {
+            ef_clear();
+            prm[P_ETIME] = 50;
+            prm[P_EFB] = 90;
+            prm[P_ETONE] = t ? 0 : 100;
+            for (i = 100; i < 300u; i++)
+                ef_l[i] = ef_r[i] = 0.5f * sinf(2.0f * 3.14159265f * 5000.0f * (float)i / FS);
+            ef_run(5u * d + 1000u);
+            ef_peak_at(ef_l, 100u + 4u * d - d / 2u, 100u + 4u * d + d / 2u, &lvl[t]);
+        }
+        snprintf(m, sizeof m, "DELAY TONE 0 %%: 5 kHz repeats darker than at 100 %% (%.1f dB)", 20.0 * log10(lvl[1] / lvl[0] + 1e-9));
+        check(m, lvl[1] < 0.3f * lvl[0]);
+    }
+    ef_clear();                                  /* SYNC 1/8 at 120 BPM: 250 ms = 11025 samples */
+    prm[P_ESYNC] = 6;
+    prm[P_TEMPO] = 120;
+    ef_l[100] = ef_r[100] = 0.8f;
+    ef_run(FS / 2u);
+    at = ef_peak_at(ef_l, 400, FS / 2u, 0);
+    snprintf(m, sizeof m, "DELAY SYNC 1/8 at 120 BPM: 250 ms (%u samples, expected ~11025)", at - 100u);
+    check(m, at - 100u + 12u >= 11025u && at - 100u <= 11025u + 12u);
+    ef_clear();                                  /* a tail ends in exact silence (int16 lines: stores truncate) */
+    prm[P_ETIME] = 20;
+    prm[P_EFB] = 60;
+    ef_l[100] = ef_r[100] = 0.8f;
+    ef_run(4u * FS);
+    {
+        uint32_t i, nz = 0;
+        for (i = 3u * FS; i < 4u * FS; i++)
+            nz += ef_l[i] != 0.0f || ef_r[i] != 0.0f;
+        check("DELAY: a tail ends in exact silence", nz == 0u);
+    }
+    {   /* the chain: the phaser before the delay (an echo of a phased signal), its makeup level */
+        double on = 0, off = 0;
+        uint32_t i, t;
+        for (t = 0; t < 2u; t++) {
+            ef_clear();
+            prm[P_EMIX] = 0;
+            prm[P_PMODE] = (uint8_t)t;
+            prm[P_PDEPTH] = 100;
+            prm[P_PRATE] = 10;
+            prm[P_PFB] = 0;
+            prm[P_PDIFF] = 50;
+            for (i = 0; i < 2u * FS; i++)
+                ef_l[i] = ef_r[i] = 0.3f * sinf(2.0f * 3.14159265f * 220.0f * (float)i / FS) +
+                                    0.1f * sinf(2.0f * 3.14159265f * 1650.0f * (float)i / FS);
+            ef_run(2u * FS);
+            for (i = FS; i < 2u * FS; i++) {
+                if (t)
+                    on += (double)ef_l[i] * ef_l[i];
+                else
+                    off += (double)ef_l[i] * ef_l[i];
+            }
+        }
+        snprintf(m, sizeof m, "PHASER ON: about the level it had off (%+.1f dB, x %.1f make-up)",
+                 10.0 * log10(on / off), (double)PH_MAKEUP);
+        check(m, fabs(10.0 * log10(on / off)) < 4.0);
+    }
+    ef_clear();
+    prm[P_EMIX] = PRM[P_EMIX].def;
+    prm[P_ETONE] = PRM[P_ETONE].def;
+    prm[P_EFB] = PRM[P_EFB].def;
+    prm[P_ETIME] = PRM[P_ETIME].def;
+    prm[P_PMODE] = 0;
+    memset(&ph, 0, sizeof ph);
+}
+
 /* ------------------------------------------------------------ the screen reader (fm1-reader) --- */
 static void sr_hello(void)
 {
@@ -1638,6 +1792,7 @@ int main(void)
     chord();
     quality();
     timing();
+    effects();
     reader();
     midi();
     puts(failed ? "APP TEST FAILED" : "app test passed");

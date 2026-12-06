@@ -17,8 +17,8 @@ series:
    fidelity for buffer length. With SIZE fully clockwise it becomes a delay / looper. Grains can also be
    seeded by the keys or by the clock.
 
-The output is stereo. A distortion (the author's gen~ patch) can be inserted on the flute before the grains or on the
-output; more effects are to be specified. It has an
+The output is stereo, through three effects: a distortion (the author's gen~ patch) on the flute before the grains
+or on the output, then a phaser (the author's gen~ Phaser2), then a stereo delay that can ping-pong. It has an
 arpeggiator and hold, 8 factory presets and 32 user presets, a full MIDI implementation (a CC for every parameter, in
 and out; program change; pitch bend; aftertouch; clock and transport), and accessibility in the manner of the
 author's other FM-1 firmwares: the FM-1 Screen Reader protocol and a SynthAccess MIDItoSpeech JSON sidecar. The
@@ -51,7 +51,7 @@ buttons; KNOB 1..4 always edit the four parameters of the page on screen.
 | SCL | press; again | SEED page (what triggers grains); again: CHORD page (the grain chord) |
 | 27 keys on the CHORD page | hold | Set the grain chord instead of playing: a chord pressed after every key was up replaces it, keys added while held join it; C4 = 0, G4 = +7 (OCT− / OCT+ there move the keys by octaves, ±2, for higher or lower chord notes, instead of the
 flute's octave); turns the chord on. The flute's keys are silent there (MIDI notes still play) |
-| FX | press; again | DISTORTION page (FX 1); again: FX 2 (its INSERT) |
+| FX | press; again | DISTORTION, then PHASER, DELAY, FX SETUP (the inserts and modes), round |
 | GLO | press; again | GLOBAL page; again: MIDI page |
 | ARP | tap | Arpeggiator on / off |
 | ARP | hold ≥ 0.5 s | ARP page; with ARP held, PRESETS sets the tempo |
@@ -82,7 +82,9 @@ flute's octave); turns the chord on. The flute's keys are silent there (MIDI not
 | VIBRATO | RATE | DEPTH | DELAY | — |
 | ARP | MODE | RATE | OCTAVES | GATE |
 | DISTORTION | DRIVE | SQUISH | TONE | OUTPUT |
-| FX 2 | INSERT (OFF / PRE GRAINS / POST) | — | — | — |
+| PHASER | DEPTH | RATE | FEEDBACK | DIFFUSION |
+| DELAY | TIME | FEEDBACK | MIX | TONE |
+| FX SETUP | DIST INSERT (OFF / PRE GRAINS / POST) | PHASER (OFF / ON / UNIVIBE) | DELAY MODE (STEREO / PING-PONG) | DELAY SYNC (FREE, 1/32 .. 1/4.) |
 | GLOBAL | TUNE | BEND RANGE | VOLUME | VOICES (1..8) |
 | MIDI | CHANNEL (OMNI, 1..16) | CLOCK (INT / EXT / AUTO) | CLOCK OUT | MIDI OUT |
 
@@ -181,7 +183,7 @@ Parameters (knob 0..1 mapped onto the range; defaults are STK's where it has the
   its output has stayed below −80 dB for 50 ms. A stolen voice fades out over 2 ms first. Only a note new this block
   takes a voice: a held note that lost its voice to a newer one stays silent (found in the build: with VOICES 1 and
   two notes held they stole the voice from each other every block and neither spoke).
-- Delay lines: the bore 2048, the jet 1024 samples a voice (MIDI 24 with the bend is the lowest), 96 KB of pool.
+- Delay lines: the bore 1024, the jet 512 samples a voice (C2, MIDI 36, the lowest; halved 2026-12-07 for the delay), 48 KB of pool.
 - The 8 voices are summed (with the GLOBAL VOLUME, a soft clip above −6 dBFS) into the recorder and the dry path
   (mono; the grains make the stereo).
 
@@ -291,6 +293,56 @@ OUTPUT's gain) an accurate 2^x. Checked against the author's export compiled on 
 warm) within 66 dB of the export's peak (clean: 109 dB); a wrong ratio, threshold, damping or insert each fail it.
 Note: at DRIVE 1 the −70 dB threshold squashes hard and the × 7 make-up does not make up for it: OUTPUT goes to +15 dB.
 
+### The chain (2026-12-07)
+
+flute → (DISTORTION PRE GRAINS) → grains and the recorder → DRY/WET → (DISTORTION POST) → PHASER → DELAY → the soft
+clip → MASTER. FX steps through DISTORTION, PHASER, DELAY and FX SETUP (the switches: the distortion's insert, the
+phaser's mode, the delay's mode and sync). The defaults: every effect off (the phaser OFF, the delay's MIX 0), so the
+presets made before them sound as they did.
+
+### PHASER (FX 2; added 2026-12-07, asked for by the author)
+
+The author's gen~ Phaser2 (Max: `../sources/fxbank/Phaser2.cpp`; not in this repository), reimplemented in `fx.c`:
+
+- four 2nd-order allpass stages (Q 3), two a side in parallel; each one's centre moves between MIDI 20 and 135 by DEPTH
+  x (1 + cos(2 pi (LFO + DIFFUSION x k / 8))) / 2, k = 3, 1 (right), 2, 0 (left);
+- each side's stages, halved and DC-blocked, fed back into the other side's input x FEEDBACK;
+- UNIVIBE (FX SETUP's PHASER): DEPTH follows the input's level x 30 (up in 10 ms, down in 100 ms);
+- out: a side's stages + its input, x (0.25 − 0.15 (FEEDBACK − 0.5) / 0.49) / 2 (the patch's), then x 2 (make-up:
+  measured, ON within ~1 dB of OFF).
+
+| Knob | Range | Default | CC |
+| --- | --- | --- | --- |
+| DEPTH | 0..1 | 1.00 | 95 ("effects 5 depth": General MIDI's phaser) |
+| RATE | 0..5 Hz (5 x (1 − (1 − v)^(1/8))) | 0.07 Hz (10) | 12 |
+| FEEDBACK | 0.50..0.99 | 0.50 | 13 |
+| DIFFUSION | 0..2 | 1.00 | 30 |
+| PHASER (FX SETUP) | OFF / ON / UNIVIBE | OFF | 31 |
+
+Stereo: the patch takes one input; here the left stages take the left and the right the right (the same signal on
+both: exactly the patch). The controls smoothed sample by sample (three one-poles, gen's fastersinfull coefficient);
+the stages' coefficients every 8 samples, interpolated, targeting 4 samples back (the lag of the patch's 5-sample
+slide on them: without it the comparison at FEEDBACK 0.99 was 32 dB, with it 54). Checked against the export compiled
+on the computer (`tools/gen_phaser_ref.sh` → `tests/phaser_ref.h`, `tests/phaser_test.c`): four cases (slow, fast,
+UNIVIBE, deep at FEEDBACK 0.99), both sides within 45..56 dB of the export, correlation ≥ 0.99999. Found on the way:
+gen's `cycle` reads a cosine table.
+
+### DELAY (FX 3; added 2026-12-07, Solinaesque's)
+
+A stereo echo: TIME 10..750 ms (exponential; a change glides, like tape, no click), or SYNC (FX SETUP: 1/32, 1/16T,
+1/16, 1/8T, 1/16., 1/8, 1/4T, 1/8., 1/4, 1/4. of the tempo: the internal one or the incoming MIDI clock's; limited to
+0.75 s), FEEDBACK 0..95 %, a one-pole low-pass in the loop (TONE: 0 % dark .. 100 % open), MIX added to the signal
+(0: off; the lines kept current). STEREO: each side its own line; PING-PONG: the input into the left line, each
+repeat crossing sides. It runs at 22.05 kHz between the recorder's 4-pole low-passes at 9 kHz (the author's choice,
+2026-12-07: ~0.75 s at half the rate rather than a shorter full-band delay or a smaller grain buffer), its lines int16
+in the pool (2 x 16 640 samples, 65 KB): every tail ends in exact silence. CCs: TIME 81, FEEDBACK 82, MIX 83, TONE 84,
+MODE 118, SYNC 119. Tested: the echo at TIME (within 2 samples), FEEDBACK's second echo at half, PING-PONG
+alternating, STEREO keeping sides, TONE darkening (−38 dB at 5 kHz after four repeats), SYNC 1/8 at 120 BPM = 250 ms,
+a tail ending in silence.
+
+**Memory** (2026-12-07): to make room for the delay the flute's lines were halved (its lowest note C2: below A#2 the
+model overblows anyway) and TAPE's wow line moved from the pool to RAM; the pool now 380 of 391 KB.
+
 ## Timing and sequencing
 
 - **Arpeggiator** (Solinaesque's / Blue Vocoder's): ARP tap on / off, ARP held its page; modes up, down, up-down,
@@ -336,6 +388,8 @@ Note: at DRIVE 1 the −70 dB threshold squashes hard and the × 7 make-up does 
   | Quality | 9 |
   | CHORD (on / off, ≥ 64) | 112 |
   | DISTORTION: DRIVE, SQUISH, TONE, OUTPUT; INSERT | 113, 114, 115, 116; 117 |
+  | PHASER: DEPTH, RATE, FEEDBACK, DIFFUSION; MODE | 95, 12, 13, 30; 31 |
+  | DELAY: TIME, FEEDBACK, MIX, TONE; MODE, SYNC | 81, 82, 83, 84; 118, 119 |
   | Switches (≥ 64 on) | FREEZE 80, ARP 107, HOLD 108 |
   | Standard | 1 mod wheel: + vibrato depth; 64 sustain: hold; 120 / 123: all notes off |
 
@@ -391,7 +445,7 @@ Note: at DRIVE 1 the −70 dB threshold squashes hard and the × 7 make-up does 
 
 ## Out of scope for v1
 
-- Effects beyond the distortion (delay, reverb, ...: to be specified; FX 3 and on).
+- Effects beyond the distortion, phaser and delay (a reverb, ...: to be specified).
 - MPE; a step sequencer; per-voice grains; storing the buffer's audio; audio input (the FM-1 has none).
 
 ## Milestones

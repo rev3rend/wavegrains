@@ -18,10 +18,12 @@
  * SUSTAIN / RELEASE in their times. Vibrato: one sine (RATE), DEPTH (+ the mod wheel), each voice's faded in over
  * DELAY from its note-on. Released, the bore loses REL_LOG2 (STK's loop would ring on for seconds); a voice
  * ends when its breath is released and its output has stayed below -80 dB for 50 ms;
- * a stolen voice fades out over 2 ms first. Float on the FPU; the delay lines in the pool (96 KB, zero at boot). */
+ * a stolen voice fades out over 2 ms first. Float on the FPU; the delay lines in the pool (48 KB, zero at boot). */
 #define NV 8u
-#define BORE_N 2048u             /* the bore's line: FS / (0.667 x 32.3 Hz): MIDI 24 with the bend is the lowest */
-#define JET_N 1024u
+#define BORE_N 1024u             /* the bore's line: FS / (0.667 x 64.6 Hz): C2 (MIDI 36) is the lowest note (lower
+                                  * ones stay at C2's length); halved 2026-12-07 for the delay's memory: below A#2 the
+                                  * model overblows to the twelfth anyway */
+#define JET_N 512u               /* (EMBOUCHURE x the bore: 0.6 x 1011 at C2 would want 607: clamped) */
 #define NOTE_KEY0 53u            /* note key 0 is F3 (hal/fm1_input.h fm1_in.notes) */
 #define KEY_VEL 100u             /* the keys have no velocity: they play (and send) this */
 #define FL_FS 44100.0f

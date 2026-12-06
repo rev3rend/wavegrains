@@ -11,6 +11,18 @@
         "split": [0, 22, 64, 106],
         "enum": ["high", "mid", "lo fi", "tape"]
       },
+      "12": {
+        "label": "phaser rate",
+        "data": "enumsplit",
+        "split": [0, 1, 4, 5, 7, 9, 11, 13, 15, 16, 19, 20, 21, 24, 25, 27, 29, 30, 32, 33, 35, 37, 38, 39, 41, 43, 44, 46, 47, 48, 49, 51, 52, 53, 54, 56, 57, 58, 60, 61, 62, 63, 65, 66, 67, 68, 70, 71, 72, 74, 75, 76, 77, 79, 80, 81, 82, 84, 85, 86, 87, 89, 90, 91, 93, 94, 95, 96, 98, 99, 100, 101, 103, 104, 105, 107, 108, 109, 110, 112, 113, 114, 115, 117, 118, 119, 121, 122, 123, 124, 126, 127],
+        "enum": ["0.00 hertz", "0.01 hertz", "0.02 hertz", "0.03 hertz", "0.04 hertz", "0.05 hertz", "0.06 hertz", "0.07 hertz", "0.08 hertz", "0.09 hertz", "0.10 hertz", "0.11 hertz", "0.12 hertz", "0.13 hertz", "0.14 hertz", "0.15 hertz", "0.16 hertz", "0.17 hertz", "0.18 hertz", "0.19 hertz", "0.20 hertz", "0.21 hertz", "0.22 hertz", "0.23 hertz", "0.24 hertz", "0.25 hertz", "0.26 hertz", "0.27 hertz", "0.28 hertz", "0.29 hertz", "0.30 hertz", "0.31 hertz", "0.32 hertz", "0.33 hertz", "0.34 hertz", "0.35 hertz", "0.36 hertz", "0.37 hertz", "0.38 hertz", "0.39 hertz", "0.40 hertz", "0.42 hertz", "0.43 hertz", "0.44 hertz", "0.45 hertz", "0.46 hertz", "0.48 hertz", "0.49 hertz", "0.50 hertz", "0.51 hertz", "0.53 hertz", "0.54 hertz", "0.56 hertz", "0.57 hertz", "0.58 hertz", "0.60 hertz", "0.62 hertz", "0.63 hertz", "0.65 hertz", "0.66 hertz", "0.68 hertz", "0.70 hertz", "0.72 hertz", "0.74 hertz", "0.76 hertz", "0.78 hertz", "0.80 hertz", "0.82 hertz", "0.84 hertz", "0.86 hertz", "0.89 hertz", "0.91 hertz", "0.94 hertz", "0.97 hertz", "0.99 hertz", "1.02 hertz", "1.06 hertz", "1.09 hertz", "1.13 hertz", "1.16 hertz", "1.21 hertz", "1.25 hertz", "1.30 hertz", "1.35 hertz", "1.41 hertz", "1.48 hertz", "1.56 hertz", "1.66 hertz", "1.77 hertz", "1.93 hertz", "2.19 hertz", "5.00 hertz"]
+      },
+      "13": {
+        "label": "phaser feedback",
+        "data": "enumsplit",
+        "split": [0, 2, 5, 7, 10, 13, 15, 18, 20, 23, 25, 28, 30, 33, 35, 38, 41, 43, 46, 48, 51, 53, 56, 58, 61, 63, 67, 70, 72, 75, 77, 80, 82, 85, 87, 90, 93, 95, 98, 100, 103, 105, 108, 110, 113, 115, 118, 121, 123, 126],
+        "enum": ["0.50", "0.51", "0.52", "0.53", "0.54", "0.55", "0.56", "0.57", "0.58", "0.59", "0.60", "0.61", "0.62", "0.63", "0.64", "0.65", "0.66", "0.67", "0.68", "0.69", "0.70", "0.71", "0.72", "0.73", "0.74", "0.75", "0.76", "0.77", "0.78", "0.79", "0.80", "0.81", "0.82", "0.83", "0.84", "0.85", "0.86", "0.87", "0.88", "0.89", "0.90", "0.91", "0.92", "0.93", "0.94", "0.95", "0.96", "0.97", "0.98", "0.99"]
+      },
       "14": {
         "label": "flute pressure",
         "data": "enumsplit",
@@ -107,6 +119,18 @@
         "split": [0, 1, 2, 4, 5, 6, 7, 9, 10, 11, 13, 14, 15, 16, 18, 19, 20, 21, 23, 24, 25, 27, 28, 29, 30, 32, 33, 34, 35, 37, 38, 39, 41, 42, 43, 44, 46, 47, 48, 49, 51, 52, 53, 54, 56, 57, 58, 60, 61, 62, 63, 65, 66, 67, 68, 70, 71, 72, 74, 75, 76, 77, 79, 80, 81, 82, 84, 85, 86, 87, 89, 90, 91, 93, 94, 95, 96, 98, 99, 100, 101, 103, 104, 105, 107, 108, 109, 110, 112, 113, 114, 115, 117, 118, 119, 121, 122, 123, 124, 126, 127],
         "enum": ["0 percent", "1 percent", "2 percent", "3 percent", "4 percent", "5 percent", "6 percent", "7 percent", "8 percent", "9 percent", "10 percent", "11 percent", "12 percent", "13 percent", "14 percent", "15 percent", "16 percent", "17 percent", "18 percent", "19 percent", "20 percent", "21 percent", "22 percent", "23 percent", "24 percent", "25 percent", "26 percent", "27 percent", "28 percent", "29 percent", "30 percent", "31 percent", "32 percent", "33 percent", "34 percent", "35 percent", "36 percent", "37 percent", "38 percent", "39 percent", "40 percent", "41 percent", "42 percent", "43 percent", "44 percent", "45 percent", "46 percent", "47 percent", "48 percent", "49 percent", "50 percent", "51 percent", "52 percent", "53 percent", "54 percent", "55 percent", "56 percent", "57 percent", "58 percent", "59 percent", "60 percent", "61 percent", "62 percent", "63 percent", "64 percent", "65 percent", "66 percent", "67 percent", "68 percent", "69 percent", "70 percent", "71 percent", "72 percent", "73 percent", "74 percent", "75 percent", "76 percent", "77 percent", "78 percent", "79 percent", "80 percent", "81 percent", "82 percent", "83 percent", "84 percent", "85 percent", "86 percent", "87 percent", "88 percent", "89 percent", "90 percent", "91 percent", "92 percent", "93 percent", "94 percent", "95 percent", "96 percent", "97 percent", "98 percent", "99 percent", "100 percent"]
       },
+      "30": {
+        "label": "phaser diffusion",
+        "data": "enumsplit",
+        "split": [0, 1, 2, 4, 5, 6, 7, 9, 10, 11, 13, 14, 15, 16, 18, 19, 20, 21, 23, 24, 25, 27, 28, 29, 30, 32, 33, 34, 35, 37, 38, 39, 41, 42, 43, 44, 46, 47, 48, 49, 51, 52, 53, 54, 56, 57, 58, 60, 61, 62, 63, 65, 66, 67, 68, 70, 71, 72, 74, 75, 76, 77, 79, 80, 81, 82, 84, 85, 86, 87, 89, 90, 91, 93, 94, 95, 96, 98, 99, 100, 101, 103, 104, 105, 107, 108, 109, 110, 112, 113, 114, 115, 117, 118, 119, 121, 122, 123, 124, 126, 127],
+        "enum": ["0.00", "0.02", "0.04", "0.06", "0.08", "0.10", "0.12", "0.14", "0.16", "0.18", "0.20", "0.22", "0.24", "0.26", "0.28", "0.30", "0.32", "0.34", "0.36", "0.38", "0.40", "0.42", "0.44", "0.46", "0.48", "0.50", "0.52", "0.54", "0.56", "0.58", "0.60", "0.62", "0.64", "0.66", "0.68", "0.70", "0.72", "0.74", "0.76", "0.78", "0.80", "0.82", "0.84", "0.86", "0.88", "0.90", "0.92", "0.94", "0.96", "0.98", "1.00", "1.02", "1.04", "1.06", "1.08", "1.10", "1.12", "1.14", "1.16", "1.18", "1.20", "1.22", "1.24", "1.26", "1.28", "1.30", "1.32", "1.34", "1.36", "1.38", "1.40", "1.42", "1.44", "1.46", "1.48", "1.50", "1.52", "1.54", "1.56", "1.58", "1.60", "1.62", "1.64", "1.66", "1.68", "1.70", "1.72", "1.74", "1.76", "1.78", "1.80", "1.82", "1.84", "1.86", "1.88", "1.90", "1.92", "1.94", "1.96", "1.98", "2.00"]
+      },
+      "31": {
+        "label": "phaser",
+        "data": "enumsplit",
+        "split": [0, 32, 96],
+        "enum": ["off", "on", "univibe"]
+      },
       "70": {
         "label": "breath sustain",
         "data": "enumsplit",
@@ -153,6 +177,30 @@
         "label": "freeze",
         "data": "offon"
       },
+      "81": {
+        "label": "delay time",
+        "data": "enumsplit",
+        "split": [0, 2, 5, 7, 10, 11, 14, 15, 18, 19, 20, 21, 23, 24, 25, 27, 28, 29, 30, 32, 33, 34, 35, 37, 38, 39, 41, 42, 43, 44, 46, 47, 48, 49, 51, 52, 53, 54, 56, 57, 58, 60, 61, 62, 63, 65, 66, 67, 68, 70, 71, 72, 74, 75, 76, 77, 79, 80, 81, 82, 84, 85, 86, 87, 89, 90, 91, 93, 94, 95, 96, 98, 99, 100, 101, 103, 104, 105, 107, 108, 109, 110, 112, 113, 114, 115, 117, 118, 119, 121, 122, 123, 124, 126, 127],
+        "enum": ["10 milliseconds", "11 milliseconds", "12 milliseconds", "13 milliseconds", "14 milliseconds", "15 milliseconds", "16 milliseconds", "17 milliseconds", "18 milliseconds", "19 milliseconds", "20 milliseconds", "21 milliseconds", "22 milliseconds", "23 milliseconds", "24 milliseconds", "25 milliseconds", "26 milliseconds", "27 milliseconds", "28 milliseconds", "29 milliseconds", "30 milliseconds", "32 milliseconds", "33 milliseconds", "35 milliseconds", "36 milliseconds", "38 milliseconds", "40 milliseconds", "41 milliseconds", "43 milliseconds", "45 milliseconds", "47 milliseconds", "49 milliseconds", "51 milliseconds", "53 milliseconds", "56 milliseconds", "58 milliseconds", "61 milliseconds", "64 milliseconds", "67 milliseconds", "70 milliseconds", "72 milliseconds", "76 milliseconds", "79 milliseconds", "82 milliseconds", "86 milliseconds", "90 milliseconds", "94 milliseconds", "98 milliseconds", "102 milliseconds", "106 milliseconds", "111 milliseconds", "117 milliseconds", "122 milliseconds", "127 milliseconds", "132 milliseconds", "139 milliseconds", "145 milliseconds", "151 milliseconds", "158 milliseconds", "163 milliseconds", "171 milliseconds", "179 milliseconds", "187 milliseconds", "195 milliseconds", "205 milliseconds", "213 milliseconds", "222 milliseconds", "232 milliseconds", "243 milliseconds", "254 milliseconds", "264 milliseconds", "275 milliseconds", "288 milliseconds", "302 milliseconds", "315 milliseconds", "326 milliseconds", "342 milliseconds", "358 milliseconds", "374 milliseconds", "390 milliseconds", "406 milliseconds", "426 milliseconds", "445 milliseconds", "464 milliseconds", "483 milliseconds", "506 milliseconds", "528 milliseconds", "550 milliseconds", "576 milliseconds", "598 milliseconds", "630 milliseconds", "653 milliseconds", "685 milliseconds", "710 milliseconds", "749 milliseconds"]
+      },
+      "82": {
+        "label": "delay feedback",
+        "data": "enumsplit",
+        "split": [0, 1, 3, 4, 5, 7, 8, 9, 11, 12, 13, 15, 16, 17, 19, 20, 21, 23, 24, 25, 27, 28, 29, 31, 32, 33, 35, 36, 37, 39, 40, 41, 43, 44, 45, 47, 48, 49, 51, 52, 53, 55, 56, 57, 59, 60, 61, 63, 64, 65, 67, 68, 69, 71, 72, 73, 75, 76, 77, 79, 80, 81, 83, 84, 85, 87, 88, 89, 91, 92, 93, 95, 96, 97, 99, 100, 101, 103, 104, 105, 107, 108, 109, 111, 112, 113, 115, 116, 117, 119, 120, 121, 123, 124, 125, 127],
+        "enum": ["0 percent", "1 percent", "2 percent", "3 percent", "4 percent", "5 percent", "6 percent", "7 percent", "8 percent", "9 percent", "10 percent", "11 percent", "12 percent", "13 percent", "14 percent", "15 percent", "16 percent", "17 percent", "18 percent", "19 percent", "20 percent", "21 percent", "22 percent", "23 percent", "24 percent", "25 percent", "26 percent", "27 percent", "28 percent", "29 percent", "30 percent", "31 percent", "32 percent", "33 percent", "34 percent", "35 percent", "36 percent", "37 percent", "38 percent", "39 percent", "40 percent", "41 percent", "42 percent", "43 percent", "44 percent", "45 percent", "46 percent", "47 percent", "48 percent", "49 percent", "50 percent", "51 percent", "52 percent", "53 percent", "54 percent", "55 percent", "56 percent", "57 percent", "58 percent", "59 percent", "60 percent", "61 percent", "62 percent", "63 percent", "64 percent", "65 percent", "66 percent", "67 percent", "68 percent", "69 percent", "70 percent", "71 percent", "72 percent", "73 percent", "74 percent", "75 percent", "76 percent", "77 percent", "78 percent", "79 percent", "80 percent", "81 percent", "82 percent", "83 percent", "84 percent", "85 percent", "86 percent", "87 percent", "88 percent", "89 percent", "90 percent", "91 percent", "92 percent", "93 percent", "94 percent", "95 percent"]
+      },
+      "83": {
+        "label": "delay mix",
+        "data": "enumsplit",
+        "split": [0, 1, 2, 4, 5, 6, 7, 9, 10, 11, 13, 14, 15, 16, 18, 19, 20, 21, 23, 24, 25, 27, 28, 29, 30, 32, 33, 34, 35, 37, 38, 39, 41, 42, 43, 44, 46, 47, 48, 49, 51, 52, 53, 54, 56, 57, 58, 60, 61, 62, 63, 65, 66, 67, 68, 70, 71, 72, 74, 75, 76, 77, 79, 80, 81, 82, 84, 85, 86, 87, 89, 90, 91, 93, 94, 95, 96, 98, 99, 100, 101, 103, 104, 105, 107, 108, 109, 110, 112, 113, 114, 115, 117, 118, 119, 121, 122, 123, 124, 126, 127],
+        "enum": ["0 percent", "1 percent", "2 percent", "3 percent", "4 percent", "5 percent", "6 percent", "7 percent", "8 percent", "9 percent", "10 percent", "11 percent", "12 percent", "13 percent", "14 percent", "15 percent", "16 percent", "17 percent", "18 percent", "19 percent", "20 percent", "21 percent", "22 percent", "23 percent", "24 percent", "25 percent", "26 percent", "27 percent", "28 percent", "29 percent", "30 percent", "31 percent", "32 percent", "33 percent", "34 percent", "35 percent", "36 percent", "37 percent", "38 percent", "39 percent", "40 percent", "41 percent", "42 percent", "43 percent", "44 percent", "45 percent", "46 percent", "47 percent", "48 percent", "49 percent", "50 percent", "51 percent", "52 percent", "53 percent", "54 percent", "55 percent", "56 percent", "57 percent", "58 percent", "59 percent", "60 percent", "61 percent", "62 percent", "63 percent", "64 percent", "65 percent", "66 percent", "67 percent", "68 percent", "69 percent", "70 percent", "71 percent", "72 percent", "73 percent", "74 percent", "75 percent", "76 percent", "77 percent", "78 percent", "79 percent", "80 percent", "81 percent", "82 percent", "83 percent", "84 percent", "85 percent", "86 percent", "87 percent", "88 percent", "89 percent", "90 percent", "91 percent", "92 percent", "93 percent", "94 percent", "95 percent", "96 percent", "97 percent", "98 percent", "99 percent", "100 percent"]
+      },
+      "84": {
+        "label": "delay tone",
+        "data": "enumsplit",
+        "split": [0, 1, 2, 4, 5, 6, 7, 9, 10, 11, 13, 14, 15, 16, 18, 19, 20, 21, 23, 24, 25, 27, 28, 29, 30, 32, 33, 34, 35, 37, 38, 39, 41, 42, 43, 44, 46, 47, 48, 49, 51, 52, 53, 54, 56, 57, 58, 60, 61, 62, 63, 65, 66, 67, 68, 70, 71, 72, 74, 75, 76, 77, 79, 80, 81, 82, 84, 85, 86, 87, 89, 90, 91, 93, 94, 95, 96, 98, 99, 100, 101, 103, 104, 105, 107, 108, 109, 110, 112, 113, 114, 115, 117, 118, 119, 121, 122, 123, 124, 126, 127],
+        "enum": ["0 percent", "1 percent", "2 percent", "3 percent", "4 percent", "5 percent", "6 percent", "7 percent", "8 percent", "9 percent", "10 percent", "11 percent", "12 percent", "13 percent", "14 percent", "15 percent", "16 percent", "17 percent", "18 percent", "19 percent", "20 percent", "21 percent", "22 percent", "23 percent", "24 percent", "25 percent", "26 percent", "27 percent", "28 percent", "29 percent", "30 percent", "31 percent", "32 percent", "33 percent", "34 percent", "35 percent", "36 percent", "37 percent", "38 percent", "39 percent", "40 percent", "41 percent", "42 percent", "43 percent", "44 percent", "45 percent", "46 percent", "47 percent", "48 percent", "49 percent", "50 percent", "51 percent", "52 percent", "53 percent", "54 percent", "55 percent", "56 percent", "57 percent", "58 percent", "59 percent", "60 percent", "61 percent", "62 percent", "63 percent", "64 percent", "65 percent", "66 percent", "67 percent", "68 percent", "69 percent", "70 percent", "71 percent", "72 percent", "73 percent", "74 percent", "75 percent", "76 percent", "77 percent", "78 percent", "79 percent", "80 percent", "81 percent", "82 percent", "83 percent", "84 percent", "85 percent", "86 percent", "87 percent", "88 percent", "89 percent", "90 percent", "91 percent", "92 percent", "93 percent", "94 percent", "95 percent", "96 percent", "97 percent", "98 percent", "99 percent", "100 percent"]
+      },
       "85": {
         "label": "random time",
         "data": "enumsplit",
@@ -188,6 +236,12 @@
         "data": "enumsplit",
         "split": [0, 8, 24, 40, 56, 72, 88, 104, 120],
         "enum": ["quarter notes", "eighth notes", "sixteenth notes", "thirty second notes", "dotted quarter notes", "dotted eighth notes", "dotted sixteenth notes", "eighth note triplets", "sixteenth note triplets"]
+      },
+      "95": {
+        "label": "phaser depth",
+        "data": "enumsplit",
+        "split": [0, 1, 2, 4, 5, 6, 7, 9, 10, 11, 13, 14, 15, 16, 18, 19, 20, 21, 23, 24, 25, 27, 28, 29, 30, 32, 33, 34, 35, 37, 38, 39, 41, 42, 43, 44, 46, 47, 48, 49, 51, 52, 53, 54, 56, 57, 58, 60, 61, 62, 63, 65, 66, 67, 68, 70, 71, 72, 74, 75, 76, 77, 79, 80, 81, 82, 84, 85, 86, 87, 89, 90, 91, 93, 94, 95, 96, 98, 99, 100, 101, 103, 104, 105, 107, 108, 109, 110, 112, 113, 114, 115, 117, 118, 119, 121, 122, 123, 124, 126, 127],
+        "enum": ["0.00", "0.01", "0.02", "0.03", "0.04", "0.05", "0.06", "0.07", "0.08", "0.09", "0.10", "0.11", "0.12", "0.13", "0.14", "0.15", "0.16", "0.17", "0.18", "0.19", "0.20", "0.21", "0.22", "0.23", "0.24", "0.25", "0.26", "0.27", "0.28", "0.29", "0.30", "0.31", "0.32", "0.33", "0.34", "0.35", "0.36", "0.37", "0.38", "0.39", "0.40", "0.41", "0.42", "0.43", "0.44", "0.45", "0.46", "0.47", "0.48", "0.49", "0.50", "0.51", "0.52", "0.53", "0.54", "0.55", "0.56", "0.57", "0.58", "0.59", "0.60", "0.61", "0.62", "0.63", "0.64", "0.65", "0.66", "0.67", "0.68", "0.69", "0.70", "0.71", "0.72", "0.73", "0.74", "0.75", "0.76", "0.77", "0.78", "0.79", "0.80", "0.81", "0.82", "0.83", "0.84", "0.85", "0.86", "0.87", "0.88", "0.89", "0.90", "0.91", "0.92", "0.93", "0.94", "0.95", "0.96", "0.97", "0.98", "0.99", "1.00"]
       },
       "102": {
         "label": "arpeggiator mode",
@@ -274,6 +328,18 @@
         "data": "enumsplit",
         "split": [0, 32, 96],
         "enum": ["off", "pre grains", "post"]
+      },
+      "118": {
+        "label": "delay mode",
+        "data": "enumsplit",
+        "split": [0, 64],
+        "enum": ["stereo", "ping pong"]
+      },
+      "119": {
+        "label": "delay sync",
+        "data": "enumsplit",
+        "split": [0, 7, 20, 32, 45, 58, 70, 83, 96, 108, 121],
+        "enum": ["free", "thirty second notes", "sixteenth note triplets", "sixteenth notes", "eighth note triplets", "dotted sixteenth notes", "eighth notes", "quarter note triplets", "dotted eighth notes", "quarter notes", "dotted quarter notes"]
       }
     }
   }

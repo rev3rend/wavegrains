@@ -32,6 +32,8 @@ static const char *const SPK_TOK[][2] = {        /* the screen's tokens and how 
     {"OCT-/+", "octave minus and plus"}, {"GLO", "global"},       {"SEQ", "sequence button"},
     {"REC", "record button"},      {"SCL", "scale button"},       {"PRE", "pre"},
     {"OFF", "off"},                {"ON", "on"},
+    {"DIST", "distortion"},        {"PING-PONG", "ping pong"},    {"1/4T", "quarter note triplets"},
+    {"1/16T", "sixteenth note triplets"},
 };
 #define NSPK (sizeof SPK_TOK / sizeof SPK_TOK[0])
 

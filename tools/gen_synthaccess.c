@@ -34,11 +34,8 @@ static void label(char *d, unsigned max, uint32_t id)   /* "grains pitch"; a par
 {
     uint32_t p = prm_page(id);
     d[0] = 0;
-    if (id == P_DPOS) {                          /* (FX 2's one control: "distortion insert", not "effects 2 insert") */
-        sp_cat(d, max, "distortion insert");
-        return;
-    }
-    if (p != NPAGES && !str_eq(PAGE_NAME[p], PRM[id].name)) {
+    if (p != NPAGES && p != PG_FXS && !str_eq(PAGE_NAME[p], PRM[id].name)) {   /* (FX SETUP's controls name
+                                                                               * their effect: "delay mode") */
         spk(d, max, PAGE_NAME[p]);
         sp_cat(d, max, " ");
     }

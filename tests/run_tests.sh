@@ -22,6 +22,8 @@
 #                sample by sample, the sustained pitch, level and shape
 #   distortion   fx.c against the author's gen~ distortion export (dist_test.c, dist_ref.h from tools/gen_dist_ref.sh),
 #                and its inserts
+#   phaser       fx.c's PHASER against the author's gen~ Phaser2 export (phaser_test.c, phaser_ref.h from
+#                tools/gen_phaser_ref.sh), stereo, its switch
 #   sidecar      docs/synthaccess/Wavegrains.json (MIDItoSpeech): as generated from the firmware, every CC it sends
 # WEB:
 #   installer    fm1pkg.js / fm1ota.js against Python and a simulated FM-1, the page assembled (web/test_web.mjs)
@@ -75,6 +77,9 @@ run "flute: STK 5.0.1's own Flute (tests/flute_ref.h): onset, pitch, level, shap
 $CC $APP_FLAGS -o "$OUT/dist_test" tests/dist_test.c -lm
 run "distortion: the author's gen~ export (tests/dist_ref.h), the inserts" "$OUT/dist_test"
 
+$CC $APP_FLAGS -o "$OUT/phaser_test" tests/phaser_test.c -lm
+run "phaser: the author's gen~ Phaser2 export (tests/phaser_ref.h), stereo, its switch" "$OUT/phaser_test"
+
 $CC $APP_FLAGS -o "$OUT/gen_synthaccess" tools/gen_synthaccess.c -lm
 run "MIDItoSpeech sidecar: current, every CC the firmware sends, in the screen's words" python3 tests/synthaccess_check.py \
     "$OUT/gen_synthaccess" docs/synthaccess/Wavegrains.json firmware/app/params.c
@@ -99,6 +104,8 @@ if echo 'int main(void){return 0;}' | ${CC%% *} $SAN -x c -o "$OUT/san_probe" - 
     run "ASan/UBSan: flute" "$A/flute_test"
     $SCC $APP_FLAGS -o "$A/dist_test" tests/dist_test.c -lm
     run "ASan/UBSan: distortion" "$A/dist_test"
+    $SCC $APP_FLAGS -o "$A/phaser_test" tests/phaser_test.c -lm
+    run "ASan/UBSan: phaser" "$A/phaser_test"
 else
     echo "== skip the sanitizer runs (the compiler has no ASan / UBSan)"
 fi
