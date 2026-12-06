@@ -939,25 +939,35 @@ static void chord(void)
     check("a key added while the chord is held joins it: 0 +5 +9", chord_has(9) && chord_has(5));
     fm1_in.notes = 0;
     host_frame();
-    host_turn(EN_K2, 1);                         /* the chord an octave up (0 +5 +9 -> +12 +17 +21), the grid with it */
+    host_turn(EN_K2, 2);                         /* the chord up two semitones: 0 +5 +9 -> +2 +7 +11 */
     host_frame();
-    check("KNOB 2: the chord itself an octave up (+12 +17 +21), the same keys lit",
-          chord_has(12) && chord_has(17) && chord_has(21) && !chord_has(0) && host_led[14 + 7] && host_led[14 + 16]);
-    host_turn(EN_K2, 1);                         /* (+21 + 12 = +33 would leave the range: refused, the chord kept) */
+    check("KNOB 2: the chord itself up 2 semitones (+2 +7 +11)",
+          chord_has(2) && chord_has(7) && chord_has(11) && !chord_has(0) && !chord_has(9) && strstr(ui.msg, "+2 +7 +11"));
+    host_turn(EN_K2, 20);                        /* +11 + 13 = +24 is the top: 13 of the 20 steps go */
     host_frame();
-    check("KNOB 2: not beyond +24 (refused, said, the chord kept)", chord_has(12) && chord_has(21) && ui.cgrid == 1 &&
-                                                                     strstr(ui.msg, "LIMIT") != 0);
-    fm1_in.notes = 1u << 7;                      /* a new chord at this grid: C4's key = +12 */
+    check("KNOB 2: up to +24 and no further (the chord kept in range)", chord_has(24) && chord_has(15) && chord_has(20) &&
+                                                                         !chord_has(2));
+    host_turn(EN_K2, 1);
     host_frame();
-    check("a chord entered at the grid's octave (C4's key = +12)", chord_has(12) && !chord_has(17));
-    fm1_in.notes = 0;
+    check("KNOB 2 beyond +24: refused, said", chord_has(24) && strstr(ui.msg, "LIMIT") != 0);
+    host_turn(EN_K2, -15);                       /* back: +24 - 15 = +9: 0 +5 +9 again */
     host_frame();
-    host_turn(EN_K2, -1);
-    host_frame();
-    check("KNOB 2 back down: the chord at 0 again", chord_has(0) && !chord_has(12) && ui.cgrid == 0);
+    check("KNOB 2 down again: 0 +5 +9", chord_has(0) && chord_has(5) && chord_has(9) && !chord_has(24));
+    {   /* OCT+ on the CHORD page: the keys an octave up for entering (C4's key = +12); the flute's octave untouched */
+        uint8_t oct = prm[P_OCT];
+        tap(B_OCTUP);
+        fm1_in.notes = 1u << 7;
+        host_frame();
+        check("OCT+ on the CHORD page: the keys an octave up (C4's key = +12), the flute's octave kept",
+              chord_has(12) && !chord_has(0) && ui.cgrid == 1 && prm[P_OCT] == oct);
+        fm1_in.notes = 0;
+        host_frame();
+        tap(B_OCTDN);
+        check("OCT- on the CHORD page: back", ui.cgrid == 0 && prm[P_OCT] == oct);
+    }
     host_turn(EN_K3, 1);
     host_frame();
-    check("KNOB 3: the chord cleared", !chord_has(0) && !chord_has(12));
+    check("KNOB 3: the chord cleared", !chord_has(0) && !chord_has(5));
     fm1_in.notes = 1u << 7 | 1u << 11 | 1u << 14;
     host_frame();
     fm1_in.notes = 0;
@@ -992,7 +1002,7 @@ static void chord(void)
     {   /* KNOB 2 on the CHORD page: the chord an octave up, and the grains with it (x 2: 2048 / 2580 / 3069) */
         uint32_t up = 0, off = 0;
         ui.page = PG_CHORD;
-        host_turn(EN_K2, 1);
+        host_turn(EN_K2, 12);                    /* (twelve semitones: an octave) */
         host_frame();
         ui.page = PG_GRAINS;
         host_frame();
@@ -1008,10 +1018,10 @@ static void chord(void)
                         off++;
                 }
         }
-        snprintf(m, sizeof m, "KNOB 2 an octave up: the grains on +12 / +16 / +19 (%u, other %u)", up, off);
+        snprintf(m, sizeof m, "KNOB 2 up 12 semitones: the grains on +12 / +16 / +19 (%u, other %u)", up, off);
         check(m, up > 0u && off == 0u);
         ui.page = PG_CHORD;
-        host_turn(EN_K2, -1);
+        host_turn(EN_K2, -12);
         host_frame();
         ui.page = PG_GRAINS;
         host_frame();

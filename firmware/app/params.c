@@ -168,7 +168,7 @@ static const char *const PAGE_NAME[NPAGES] = {"GRAINS", "GRAINS 2", "RANDOM", "S
                                               "VIBRATO", "ARP", "FX", "GLOBAL", "MIDI"};
 static const uint8_t PAGE_KNOB[NPAGES][4] = {
     {P_TIME, P_SIZE, P_PITCH, P_DENS},      {P_SHAPE, P_FDBK, P_WET, P_STEREO},  {P_TRND, P_SRND, P_PRND, P_HRND},
-    {P_SMODE, P_SDIV, P_KPITCH, P_INPUT},   {P_CHORD, NONE, NONE, NONE},         {P_PRESS, P_EMB, P_NOISE, P_VELS},   {P_JREFL, P_EREFL, P_DAMP, P_ATDEP},
+    {P_SMODE, P_SDIV, P_KPITCH, P_INPUT},   {P_CHORD, NONE, NONE, NONE},        /* (CHORD: KNOB 2, 3 in ui.c) */         {P_PRESS, P_EMB, P_NOISE, P_VELS},   {P_JREFL, P_EREFL, P_DAMP, P_ATDEP},
     {P_ATK, P_DEC, P_SUS, P_REL},           {P_VRATE, P_VDEPTH, P_VDELAY, NONE},
     {P_ARPMODE, P_ARPRATE, P_ARPOCT, P_ARPGATE}, {NONE, NONE, NONE, NONE},
     {P_TUNE, P_BEND, P_VOL, P_VOICES},      {P_MCHAN, P_CLKSRC, P_CLKOUT, P_MIDIOUT}};

@@ -67,7 +67,7 @@ static struct {
     int16_t d_head, d_read, d_w0, d_w1;   /* the columns drawn: write head, read head, frozen window (-1: none) */
     uint8_t strip_full;          /* draw every column next frame */
     uint32_t seeds_seen;         /* rec.seeds as of a few frames ago: the load row lights SEED while they come */
-    int8_t cgrid;                /* the CHORD page's grid: the keys' octave there, -2..+2 (C4 = 0 at 0) */
+    int8_t cgrid;                /* the CHORD page's keys: their octave there, -2..+2 (C4 = 0 at 0; OCT- / OCT+) */
     uint32_t chord_keys;         /* the keys held on the CHORD page last frame */
     uint32_t seeds_t;
 } ui = {.drawn_page = 0xFF};
@@ -545,7 +545,7 @@ static void draw_load(uint32_t a)                /* CPU (the audio ISR), the see
 static const char *const HINT[NPAGES] = {
     "HOME AGAIN: GRAINS 2 \xB7 REC: FREEZE", "HOME AGAIN: RANDOM \xB7 SIZE MAX: DELAY",
     "RANDOM: EACH GRAIN'S OWN \xB7 HOME: GRAINS", "SCL AGAIN: CHORD \xB7 KEYS: A NOTE SEEDS",
-    "HOLD KEYS: THE CHORD \xB7 PITCH RND: HOW OFTEN", "EDIT AGAIN: BORE", "EDIT AGAIN: FLUTE", HINT_NAV, HINT_NAV,
+    "HOLD KEYS: THE CHORD \xB7 OCT-/+: THE KEYS' OCTAVE", "EDIT AGAIN: BORE", "EDIT AGAIN: FLUTE", HINT_NAV, HINT_NAV,
     "ARP TAP: ON / OFF \xB7 ARP + PRESETS: TEMPO", "EFFECTS COME IN A LATER VERSION", "GLO AGAIN: MIDI",
     "PLAY: START / STOP \xB7 GLO AGAIN: GLOBAL"};
 
@@ -880,13 +880,11 @@ static void ui_knobs(void)
         s = panel_enc(KNOB_ROLE[k]);
         if (s && PAGE_KNOB[ui.page][k] != NONE)
             prm_turn(PAGE_KNOB[ui.page][k], s);
-        else if (s && ui.page == PG_CHORD && k == 1u) {   /* KNOB 2: the chord by octaves, the grid with it */
+        else if (s && ui.page == PG_CHORD && k == 1u) {   /* KNOB 2: the chord by semitones (OCT- / OCT+: the keys) */
             char b[48], t[40];
             int32_t dir = s > 0 ? 1 : -1, steps = s > 0 ? s : -s, moved = 0;
-            while (steps-- && ui.cgrid + dir >= -2 && ui.cgrid + dir <= 2 && chord_shift(12 * dir) == 0) {
-                ui.cgrid = (int8_t)(ui.cgrid + dir);
+            while (steps-- && chord_shift(dir) == 0)
                 moved = 1;
-            }
             if (moved) {
                 ui.saved = 0;
                 chord_text(t, sizeof t);
@@ -1014,6 +1012,13 @@ static void ui_buttons(void)
         arp.play_req = 1;
         msg(arp.ext_pub ? (arp.halt_pub ? "CLOCK EXT: CONTINUE" : "CLOCK EXT: STOP") :
             arp.run_pub ? "STOP" : (prm[P_CLKOUT] ? "PLAY: MIDI CLOCK OUT" : "PLAY"), 0);
+    }
+    if (ui.page == PG_CHORD && (pressed & (panel_mask(B_OCTDN) | panel_mask(B_OCTUP)))) {
+        int32_t g = ui.cgrid + ((pressed & panel_mask(B_OCTUP)) ? 1 : -1);   /* the CHORD page: the keys' octave there */
+        ui.cgrid = (int8_t)(g < -2 ? -2 : g > 2 ? 2 : g);
+        snum(cat(b, "CHORD KEYS OCTAVE "), ui.cgrid);
+        msg(b, 0);
+        pressed &= ~(panel_mask(B_OCTDN) | panel_mask(B_OCTUP));
     }
     if (pressed & panel_mask(B_OCTDN) && prm[P_OCT] > 0u) {
         prm[P_OCT]--;

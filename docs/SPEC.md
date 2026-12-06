@@ -48,7 +48,8 @@ buttons; KNOB 1..4 always edit the four parameters of the page on screen.
 | ENV | press | BREATH page (the per-note breath envelope) |
 | LFO | press | VIBRATO page |
 | SCL | press; again | SEED page (what triggers grains); again: CHORD page (the grain chord) |
-| 27 keys on the CHORD page | hold | Set the grain chord instead of playing: a chord pressed after every key was up replaces it, keys added while held join it; C4 = 0, G4 = +7 (KNOB 2 shifts the grid by octaves); turns the chord on. The flute's keys are silent there (MIDI notes still play) |
+| 27 keys on the CHORD page | hold | Set the grain chord instead of playing: a chord pressed after every key was up replaces it, keys added while held join it; C4 = 0, G4 = +7 (OCT− / OCT+ there move the keys by octaves, ±2, for higher or lower chord notes, instead of the
+flute's octave); turns the chord on. The flute's keys are silent there (MIDI notes still play) |
 | FX | press | FX page: "SOON" (effects specified later) |
 | GLO | press; again | GLOBAL page; again: MIDI page |
 | ARP | tap | Arpeggiator on / off |
@@ -73,7 +74,7 @@ buttons; KNOB 1..4 always edit the four parameters of the page on screen.
 | GRAINS 2 | SHAPE | FEEDBACK | DRY/WET | STEREO |
 | RANDOM | TIME (random amount) | SIZE | PITCH | SHAPE |
 | SEED | MODE (FREE / KEYS / CLOCK) | DIVISION | KEY PITCH | INPUT |
-| CHORD | CHORD (OFF / ON) | OCTAVE: the chord itself by octaves, the grid with it (±2) | CLEAR (any turn) | — |
+| CHORD | CHORD (OFF / ON) | TRANSPOSE: the chord by semitones (while every note stays within ±24) | CLEAR (any turn) | — |
 | FLUTE | PRESSURE | EMBOUCHURE | NOISE | VELOCITY |
 | BORE | JET REFL | END REFL | DAMP | AT DEPTH |
 | BREATH | ATTACK | DECAY | SUSTAIN | RELEASE |
@@ -237,10 +238,11 @@ Parameters (knob 0..1 mapped onto the range; defaults are STK's where it has the
 with the middle C as 0 transposition, the G above as 7 semitones." With CHORD on, PITCH RND no longer detunes a grain
 by a random amount: a grain leaves the root (PITCH) for one of the chord's intervals, picked at random, with PITCH
 RND's probability (0 %: every grain at PITCH; 100 %: every grain on a chord interval; the root is in the chord only if
-C4 was held). The chord: up to 49 intervals, −24..+24 semitones, set by holding keys on the CHORD page (above); KNOB 2
-transposes the chord by octaves and the keys' grid with it, so the same keys stay lit and a new chord is entered at
-that octave (refused, and said, where an interval would leave ±24; it moved only the grid at first, which changed
-nothing heard: fixed 2026-12-05 after the author tried it); KNOB 3 clears it. Stored with the preset (seven hidden parameters at the end of
+C4 was held). The chord: up to 49 intervals, −24..+24 semitones, set by holding keys on the CHORD page (above;
+OCT− / OCT+ there move the keys by octaves to enter higher or lower notes); KNOB 2 transposes the chord by semitones,
+a detent each, as long as every note stays within ±24 (refused, and said, beyond). (History, 2026-12-05: KNOB 2
+first moved only the keys' grid, which changed nothing heard; then it transposed by octaves; the author asked for
+semitones, with the octave buttons for the keys' range.) KNOB 3 clears it. Stored with the preset (seven hidden parameters at the end of
 the list); CHORD on / off is CC 112 (≥ 64 on). Seeded grains (SEED KEYS, KEY PITCH) keep their own transposition: the
 chord's interval comes on top. The page: the 27 keys as a keyboard, the chord's lit, the held outlined, C4 marked;
 the intervals listed ("0 +4 +7"); the keys' LEDs show the chord. Tested: C4 E4 G4 give 0 +4 +7 and no flute; a new
