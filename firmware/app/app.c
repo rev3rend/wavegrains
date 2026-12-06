@@ -10,6 +10,7 @@
  *   seq.c     hold, the arpeggiator, the transport and MIDI clock, the seeding clock, MIDI out (Blue Vocoder's)
  *   rec.c     the recorder (a circular buffer in the pool) and the grains (after Beads); the seeds
  *   flute.c   the flute: STK's jet / bore waveguide x 8 voices, the notes, MIDI in (float on the FPU)
+ *   fx.c      the effects: DISTORTION (the author's gen~ distortion), its insert (PRE / POST)
  *   sound.c   the audio ISR: MIDI, the flute, the recorder, DRY/WET, the output
  *   data.c    the settings record, the factory and user presets
  *   ui.c      the panel: pages, the buffer strip, the SAVE screen, controls, LEDs, lazy drawing */
@@ -26,6 +27,7 @@
 #include "seq.c"
 #include "rec.c"
 #include "flute.c"
+#include "fx.c"
 #include "sound.c"
 #include "data.c"
 #include "ui.c"

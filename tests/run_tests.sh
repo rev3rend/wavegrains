@@ -20,6 +20,8 @@
 #                (app_test.c; build/shots/)
 #   flute        flute.c against STK 5.0.1's own Flute (flute_test.c, flute_ref.h from tools/gen_flute_ref.sh): the onset
 #                sample by sample, the sustained pitch, level and shape
+#   distortion   fx.c against the author's gen~ distortion export (dist_test.c, dist_ref.h from tools/gen_dist_ref.sh),
+#                and its inserts
 # WEB:
 #   installer    fm1pkg.js / fm1ota.js against Python and a simulated FM-1, the page assembled (web/test_web.mjs)
 #   emulator     the app to WebAssembly (web/emu/build.sh) and driven without a browser (web/emu/emu_test.mjs)
@@ -69,6 +71,9 @@ run "app: screens, layout, LEDs, its record in flash, sound, MIDI (build/shots/)
 $CC $APP_FLAGS -DFL_TUNE_FIX=0.0f -o "$OUT/flute_test" tests/flute_test.c -lm
 run "flute: STK 5.0.1's own Flute (tests/flute_ref.h): onset, pitch, level, shape" "$OUT/flute_test"
 
+$CC $APP_FLAGS -o "$OUT/dist_test" tests/dist_test.c -lm
+run "distortion: the author's gen~ export (tests/dist_ref.h), the inserts" "$OUT/dist_test"
+
 # ---------------------------------------------------------------- sanitizers
 SAN="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g"
 if echo 'int main(void){return 0;}' | ${CC%% *} $SAN -x c -o "$OUT/san_probe" - 2>/dev/null; then
@@ -87,6 +92,8 @@ if echo 'int main(void){return 0;}' | ${CC%% *} $SAN -x c -o "$OUT/san_probe" - 
     run "ASan/UBSan: app" "$A/app_test"
     $SCC $APP_FLAGS -DFL_TUNE_FIX=0.0f -o "$A/flute_test" tests/flute_test.c -lm
     run "ASan/UBSan: flute" "$A/flute_test"
+    $SCC $APP_FLAGS -o "$A/dist_test" tests/dist_test.c -lm
+    run "ASan/UBSan: distortion" "$A/dist_test"
 else
     echo "== skip the sanitizer runs (the compiler has no ASan / UBSan)"
 fi

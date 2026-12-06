@@ -17,7 +17,8 @@ series:
    fidelity for buffer length. With SIZE fully clockwise it becomes a delay / looper. Grains can also be
    seeded by the keys or by the clock.
 
-The output is stereo. The effects after the grains will be specified later (out of v1's first milestones). It has an
+The output is stereo. A distortion (the author's gen~ patch) can be inserted on the flute before the grains or on the
+output; more effects are to be specified. It has an
 arpeggiator and hold, 8 factory presets and 32 user presets, a full MIDI implementation (a CC for every parameter, in
 and out; program change; pitch bend; aftertouch; clock and transport), and accessibility in the manner of the
 author's other FM-1 firmwares: the FM-1 Screen Reader protocol and a SynthAccess MIDItoSpeech JSON sidecar. The
@@ -50,7 +51,7 @@ buttons; KNOB 1..4 always edit the four parameters of the page on screen.
 | SCL | press; again | SEED page (what triggers grains); again: CHORD page (the grain chord) |
 | 27 keys on the CHORD page | hold | Set the grain chord instead of playing: a chord pressed after every key was up replaces it, keys added while held join it; C4 = 0, G4 = +7 (OCT− / OCT+ there move the keys by octaves, ±2, for higher or lower chord notes, instead of the
 flute's octave); turns the chord on. The flute's keys are silent there (MIDI notes still play) |
-| FX | press | FX page: "SOON" (effects specified later) |
+| FX | press; again | DISTORTION page (FX 1); again: FX 2 (its INSERT) |
 | GLO | press; again | GLOBAL page; again: MIDI page |
 | ARP | tap | Arpeggiator on / off |
 | ARP | hold ≥ 0.5 s | ARP page; with ARP held, PRESETS sets the tempo |
@@ -80,7 +81,8 @@ flute's octave); turns the chord on. The flute's keys are silent there (MIDI not
 | BREATH | ATTACK | DECAY | SUSTAIN | RELEASE |
 | VIBRATO | RATE | DEPTH | DELAY | — |
 | ARP | MODE | RATE | OCTAVES | GATE |
-| FX | SOON | — | — | — |
+| DISTORTION | DRIVE | SQUISH | TONE | OUTPUT |
+| FX 2 | INSERT (OFF / PRE GRAINS / POST) | — | — | — |
 | GLOBAL | TUNE | BEND RANGE | VOLUME | VOICES (1..8) |
 | MIDI | CHANNEL (OMNI, 1..16) | CLOCK (INT / EXT / AUTO) | CLOCK OUT | MIDI OUT |
 
@@ -108,7 +110,7 @@ screen, redrawn only on change; the buffer strip by columns).
 
 The page bar, a small buffer strip (28 px) so the recorder stays visible, the four values as labelled bars with their
 units ("EMBOUCHURE 0.37", "ATTACK 120 MS", "DIVISION 1/16T"; centred bars for PITCH, DENSITY, TUNE), the status and
-load rows. FX shows `EFFECTS: SOON`.
+load rows.
 
 ### SAVE
 
@@ -256,6 +258,34 @@ chord replaces, an added key joins; the grid; clear; PITCH RND 100 % puts every 
   the tempo (the internal or MIDI clock): 1/4, 1/8, 1/16, 1/32, with dotted and triplet values; DENSITY runs too.
 - KEY PITCH (KEYS mode): 0 = grains at PITCH; 1 = a seeded grain is transposed by its note relative to C4.
 
+## Effects
+
+### DISTORTION (FX 1; added 2026-12-06, asked for by the author)
+
+The author's gen~ distortion (Max: `../sources/lukedistortion`, `Distortion2.cpp` exported by gen~; not in this
+repository), reimplemented in `firmware/app/fx.c`:
+
+- a state-variable filter (Chamberlin, damping 0.2) at TONE splits the input into low, band and high;
+- each band, sample by sample, above a threshold T = 6 − 76 × DRIVE dB is brought down at the ratio SQUISH (its gain
+  10^((T − level) (1 − 1 / SQUISH) / 20)): a three-band waveshaper;
+- the three summed × (1 + 6 × DRIVE) × OUTPUT.
+
+| Knob | Range | Default |
+| --- | --- | --- |
+| DRIVE | 0..1 | 0.50 |
+| SQUISH | 1.0:1 .. 5.0:1 | 3.0:1 |
+| TONE | MIDI 20..80: 26 .. 831 Hz | 147 Hz (50) |
+| OUTPUT | −70 .. +15 dB | −3 dB (about the dry flute's loudness at the other defaults, measured) |
+
+FX 2's INSERT: OFF (default), PRE GRAINS (the flute, mono, after its voices: the recorder and the dry path both get
+the distorted flute), POST (the whole output, left and right after DRY/WET, before any later effect; the soft clip
+after it). A moved insert starts from silence. CCs 113..117 (DRIVE, SQUISH, TONE, OUTPUT, INSERT); stored with the
+preset. The dB conversions are fast log2 / exp2 (no divides in the sample loop); the block's settings (TONE's Hz,
+OUTPUT's gain) an accurate 2^x. Checked against the author's export compiled on the computer
+(`tools/gen_dist_ref.sh` → `tests/dist_ref.h`, `tests/dist_test.c`): four cases (the defaults, clean, the hardest,
+warm) within 66 dB of the export's peak (clean: 109 dB); a wrong ratio, threshold, damping or insert each fail it.
+Note: at DRIVE 1 the −70 dB threshold squashes hard and the × 7 make-up does not make up for it: OUTPUT goes to +15 dB.
+
 ## Timing and sequencing
 
 - **Arpeggiator** (Solinaesque's / Blue Vocoder's): ARP tap on / off, ARP held its page; modes up, down, up-down,
@@ -300,6 +330,7 @@ chord replaces, an added key joins; the grid; clear; PITCH RND 100 % puts every 
   | ARP | MODE 102, RATE 103, OCTAVES 104, GATE 105, TEMPO 106 |
   | Quality | 9 |
   | CHORD (on / off, ≥ 64) | 112 |
+  | DISTORTION: DRIVE, SQUISH, TONE, OUTPUT; INSERT | 113, 114, 115, 116; 117 |
   | Switches (≥ 64 on) | FREEZE 80, ARP 107, HOLD 108 |
   | Standard | 1 mod wheel: + vibrato depth; 64 sustain: hold; 120 / 123: all notes off |
 
@@ -333,7 +364,7 @@ chord replaces, an added key joins; the grid; clear; PITCH RND 100 % puts every 
 
 ## Out of scope for v1
 
-- The effects after the grains (delay, reverb, ...: specified later; the FX page says SOON).
+- Effects beyond the distortion (delay, reverb, ...: to be specified; FX 3 and on).
 - MPE; a step sequencer; per-voice grains; storing the buffer's audio; audio input (the FM-1 has none).
 
 ## Milestones
@@ -363,7 +394,7 @@ Each can be tested on the host and heard in the emulator.
 7. **MIDI and accessibility:** every CC, the screen reader (`sr.c`, `speak.c`), the SynthAccess JSON and its check.
 8. **Release:** v1.0, the GitHub Pages site (`web/make_site.py`, `pages.yml`): the browser emulator and the web
    installer with the released `.fwsc`, linked from the README.
-9. **Later:** the effects, as specified then.
+9. **Later:** more effects, as specified then (the distortion came with milestone 4: "Effects").
 
 ## Before the first install
 

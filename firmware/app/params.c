@@ -23,13 +23,15 @@ enum {
     P_CHORD,                                     /* the grain chord: OFF / ON (CHORD page) */
     P_CH0, P_CH1, P_CH2, P_CH3, P_CH4, P_CH5, P_CH6,   /* its intervals, -24..+24 semitones: 49 bits, 7 a byte (no
                                                   * page, no CC: set by the keys on the CHORD page) */
+    P_DDRIVE, P_DSQUISH, P_DTONE, P_DOUT,        /* DISTORTION (FX 1): the author's gen~ distortion */
+    P_DPOS,                                      /* FX 2: its insert: OFF / PRE (the flute, before the grains) / POST */
     NPRM
 };
 /* how a value is shown (prm_text, ui.c) */
 enum { F_N01, F_ENUM, F_SEMI, F_CENT, F_HZ, F_MS, F_PCT, F_OCTN, F_BPM, F_MCH, F_DENS, F_SIZE, F_TIME, F_X2, F_JET,
-       F_NOISE, F_POLE, F_X05, F_VDEP, F_SEC, F_ST, F_INT };
-enum { PG_GRAINS, PG_GRAINS2, PG_RANDOM, PG_SEED, PG_CHORD, PG_FLUTE, PG_BORE, PG_BREATH, PG_VIB, PG_ARP, PG_FX, PG_GLO, PG_MIDI,
-       NPAGES };
+       F_NOISE, F_POLE, F_X05, F_VDEP, F_SEC, F_ST, F_INT, F_SQ, F_MHZ, F_DB70 };
+enum { PG_GRAINS, PG_GRAINS2, PG_RANDOM, PG_SEED, PG_CHORD, PG_FLUTE, PG_BORE, PG_BREATH, PG_VIB, PG_ARP, PG_FX, PG_FX2,
+       PG_GLO, PG_MIDI, NPAGES };
 #define PF_SOUND 1u              /* a preset's (the rest: the settings record) */
 
 static volatile uint8_t prm[NPRM];
@@ -49,6 +51,7 @@ static const char *const ARPO_N[4] = {"1", "2", "3", "4"};
 static const char *const QUAL_N[4] = {"HI", "MID", "LO-FI", "TAPE"};
 static const char *const CLKSRC_N[3] = {"INTERNAL", "EXTERNAL", "AUTO"};
 static const char *const ONOFF_N[2] = {"OFF", "ON"};
+static const char *const DPOS_N[3] = {"OFF", "PRE GRAINS", "POST"};
 
 #define S PF_SOUND
 static const prm_t PRM[NPRM] = {
@@ -82,6 +85,9 @@ static const prm_t PRM[NPRM] = {
     [P_CH2] = {"CHORD BITS", 0, 127, 0, F_INT, S, 0}, [P_CH3] = {"CHORD BITS", 0, 127, 0, F_INT, S, 0},
     [P_CH4] = {"CHORD BITS", 0, 127, 0, F_INT, S, 0}, [P_CH5] = {"CHORD BITS", 0, 127, 0, F_INT, S, 0},
     [P_CH6] = {"CHORD BITS", 0, 127, 0, F_INT, S, 0},
+    [P_DDRIVE] = {"DRIVE", 0, 100, 50, F_N01, S, 0},  [P_DSQUISH] = {"SQUISH", 0, 100, 50, F_SQ, S, 0},
+    [P_DTONE] = {"TONE", 20, 80, 50, F_MHZ, S, 0},    [P_DOUT] = {"OUTPUT", 0, 85, 67, F_DB70, S, 0},
+    [P_DPOS] = {"INSERT", 0, 2, 0, F_ENUM, S, DPOS_N},
 };
 
 /* the grain chord's intervals (P_CH0..P_CH6): bit i = the interval i - 24 semitones, 7 bits a byte */
@@ -144,6 +150,7 @@ static const uint8_t PRM_CC[NPRM] = {
     [P_ARPMODE] = 102, [P_ARPRATE] = 103, [P_ARPOCT] = 104, [P_ARPGATE] = 105, [P_TEMPO] = 106,
     [P_QUAL] = 9,
     [P_CHORD] = 112,
+    [P_DDRIVE] = 113, [P_DSQUISH] = 114, [P_DTONE] = 115, [P_DOUT] = 116, [P_DPOS] = 117,
 };
 #define CC_MOD 1                 /* the mod wheel: + vibrato depth */
 #define CC_SUSTAIN 64            /* the sustain pedal: hold while down */
@@ -165,12 +172,12 @@ static uint32_t prm_to_cc(uint32_t id)           /* the parameter -> 0..127 (rou
 
 #define NONE 0xFFu
 static const char *const PAGE_NAME[NPAGES] = {"GRAINS", "GRAINS 2", "RANDOM", "SEED", "CHORD", "FLUTE", "BORE", "BREATH",
-                                              "VIBRATO", "ARP", "FX", "GLOBAL", "MIDI"};
+                                              "VIBRATO", "ARP", "DISTORTION", "FX 2", "GLOBAL", "MIDI"};
 static const uint8_t PAGE_KNOB[NPAGES][4] = {
     {P_TIME, P_SIZE, P_PITCH, P_DENS},      {P_SHAPE, P_FDBK, P_WET, P_STEREO},  {P_TRND, P_SRND, P_PRND, P_HRND},
     {P_SMODE, P_SDIV, P_KPITCH, P_INPUT},   {P_CHORD, NONE, NONE, NONE},        /* (CHORD: KNOB 2, 3 in ui.c) */         {P_PRESS, P_EMB, P_NOISE, P_VELS},   {P_JREFL, P_EREFL, P_DAMP, P_ATDEP},
     {P_ATK, P_DEC, P_SUS, P_REL},           {P_VRATE, P_VDEPTH, P_VDELAY, NONE},
-    {P_ARPMODE, P_ARPRATE, P_ARPOCT, P_ARPGATE}, {NONE, NONE, NONE, NONE},
+    {P_ARPMODE, P_ARPRATE, P_ARPOCT, P_ARPGATE}, {P_DDRIVE, P_DSQUISH, P_DTONE, P_DOUT}, {P_DPOS, NONE, NONE, NONE},
     {P_TUNE, P_BEND, P_VOL, P_VOICES},      {P_MCHAN, P_CLKSRC, P_CLKOUT, P_MIDIOUT}};
 #define GRAIN_PAGE(p) ((p) <= PG_RANDOM)   /* the pages with the big buffer strip */
 

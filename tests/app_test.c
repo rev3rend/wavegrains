@@ -225,8 +225,12 @@ static void controls(void)
     tap(B_SCL);
     check("SCL: SEED", ui.page == PG_SEED);
     tap(B_FX);
-    check("FX: the FX page (SOON)", ui.page == PG_FX && ink_rows(ROW_Y + ROW_H, ROW_Y + 2u * ROW_H) > 5u);
-    host_png("build/shots/fx_soon.png");
+    check("FX: DISTORTION (DRIVE, SQUISH, TONE, OUTPUT)", ui.page == PG_FX && ink_rows(ROW_Y, ROW_Y + 4u * ROW_H) > 60u);
+    host_png("build/shots/fx_distortion.png");
+    tap(B_FX);
+    check("FX again: FX 2 (the INSERT)", ui.page == PG_FX2);
+    tap(B_FX);
+    check("FX again: DISTORTION", ui.page == PG_FX);
     tap(B_GLO);
     check("GLO: GLOBAL", ui.page == PG_GLO);
     tap(B_GLO);

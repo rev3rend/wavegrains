@@ -3,7 +3,7 @@
 /* The audio ISR's part (docs/SPEC.md "Sound"): MIDI in (flute.c fl_midi), the transport and clocks (seq.c), the
  * flute's 8 voices (x VOLUME) into the recorder and the dry path, the grains (rec.c: stereo) as the wet path, DRY/WET
  * with Beads' curves (dry (1 - m)(1 + m) x 0.75, wet m (2 - m) x 1.5: the grains' 1 / sqrt(n) levels made up), a soft
- * clip, the MASTER pot. */
+ * clip, the MASTER pot. DISTORTION (fx.c) on the flute before the grains (INSERT PRE) or on the output (POST). */
 #define IABS(x) ((x) < 0 ? -(x) : (x))
 
 static struct {
@@ -42,11 +42,17 @@ static FM1_FPU __attribute__((noinline)) void snd_mix(int32_t *q, uint32_t n)
     uint32_t i;
     float m = 0.01f * (float)prm[P_WET], gd = (1.0f - m) * (1.0f + m) * 0.75f, gw = m * (2.0f - m) * 1.5f;
     fl_block(snd.dry, n);
+    fx_pre(snd.dry, n);                          /* DISTORTION, INSERT PRE: the flute before the grains (fx.c) */
     rec_block(snd.dry, snd.wl, snd.wr, n, snd_gate());
     for (i = 0; i < n; i++) {
         float d = gd * snd.dry[i];
-        q[2u * i] = (int32_t)(snd_soft(d + gw * snd.wl[i]) * 32767.0f);
-        q[2u * i + 1u] = (int32_t)(snd_soft(d + gw * snd.wr[i]) * 32767.0f);
+        snd.wl[i] = d + gw * snd.wl[i];
+        snd.wr[i] = d + gw * snd.wr[i];
+    }
+    fx_post(snd.wl, snd.wr, n);                  /* INSERT POST: the whole output */
+    for (i = 0; i < n; i++) {
+        q[2u * i] = (int32_t)(snd_soft(snd.wl[i]) * 32767.0f);
+        q[2u * i + 1u] = (int32_t)(snd_soft(snd.wr[i]) * 32767.0f);
     }
 }
 

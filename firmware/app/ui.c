@@ -205,6 +205,14 @@ static void prm_text(char *b, uint32_t id)
         break;
     }
     case F_X2: fix(b, 2u * v, 100u); break;      /* 0 .. 2.00 */
+    case F_SQ: cat(fix(b, 10u + (2u * v + 2u) / 5u, 10u), ":1"); break;   /* SQUISH 1.0 .. 5.0 : 1 */
+    case F_DB70: cat(snum(b, (int32_t)v - 70), " DB"); break;              /* OUTPUT -70 .. +15 dB */
+    case F_MHZ: {                                /* TONE: the MIDI note as Hz (mtof) */
+        uint32_t mhz = v >= 69u ? exp2_q((v - 69u) * 100u / 12u, 440000u) : exp2_neg((69u - v) * 100u / 12u, 440000u);
+        p = mhz < 100000u ? fix(b, mhz / 100u, 10u) : unum(b, mhz / 1000u);
+        cat(p, " HZ");
+        break;
+    }
     case F_JET: fix(b, 5u + (55u * v + 50u) / 100u, 100u); break;   /* 0.05 .. 0.60 */
     case F_NOISE:
     case F_VDEP: fix(b, (4u * v + 5u) / 10u, 100u); break;          /* 0 .. 0.40 */
@@ -470,8 +478,7 @@ static void draw_prow(uint32_t k)                /* the other pages: a knob's pa
         cv_text(8, 3, &AF_S, PRM[id].name, T_MID);
         cv_text_r(232, 1, &AF_M, b, c, T_BG);
         draw_bar(8, 19, 224, id, c);
-    } else if (ui.page == PG_FX && k == 1u)
-        cv_text_in(0, 4, 240, &AF_M, "EFFECTS: SOON", T_DIM, T_BG);
+    }
     cv_blit(0, ROW_Y + k * ROW_H);
 }
 
@@ -546,7 +553,8 @@ static const char *const HINT[NPAGES] = {
     "HOME AGAIN: GRAINS 2 \xB7 REC: FREEZE", "HOME AGAIN: RANDOM \xB7 SIZE MAX: DELAY",
     "RANDOM: EACH GRAIN'S OWN \xB7 HOME: GRAINS", "SCL AGAIN: CHORD \xB7 KEYS: A NOTE SEEDS",
     "HOLD KEYS: THE CHORD \xB7 OCT-/+: THE KEYS' OCTAVE", "EDIT AGAIN: BORE", "EDIT AGAIN: FLUTE", HINT_NAV, HINT_NAV,
-    "ARP TAP: ON / OFF \xB7 ARP + PRESETS: TEMPO", "EFFECTS COME IN A LATER VERSION", "GLO AGAIN: MIDI",
+    "ARP TAP: ON / OFF \xB7 ARP + PRESETS: TEMPO", "FX AGAIN: FX 2 (THE INSERT)", "PRE: THE FLUTE \xB7 POST: THE OUTPUT",
+    "GLO AGAIN: MIDI",
     "PLAY: START / STOP \xB7 GLO AGAIN: GLOBAL"};
 
 static uint32_t sig_foot(uint32_t a)
@@ -1004,8 +1012,8 @@ static void ui_buttons(void)
         set_page(PG_VIB);
     if (pressed & panel_mask(B_SCL))             /* SEED, then CHORD on a second press */
         set_page(ui.page == PG_SEED ? PG_CHORD : PG_SEED);
-    if (pressed & panel_mask(B_FX))
-        set_page(PG_FX);
+    if (pressed & panel_mask(B_FX))              /* DISTORTION, then FX 2 (its insert) */
+        set_page(ui.page == PG_FX ? PG_FX2 : PG_FX);
     if (pressed & panel_mask(B_GLO))
         set_page(ui.page == PG_GLO ? PG_MIDI : PG_GLO);
     if (pressed & panel_mask(B_PLAY)) {          /* the transport (seq.c seq_clock) */

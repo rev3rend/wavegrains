@@ -2,13 +2,16 @@
 # function in build/firmware.dis, x4 per nesting level, divides x9. The check allows +10 %.
 # Rewritten by BUDGET_UPDATE=1.
 fm1_alnk0_irq 441
-fm1_timer5_irq 4918
+fm1_timer5_irq 4820
 aud_fade_half 17
-fl_block 966
+fl_block 2306
 fl_notes 736
 rec_block 12604
-snd_mix 20
+snd_mix 28
 seq_rt 0
 arp_next 55
 grain_start 271
 grain_sort 92
+dist_run 185
+fx_pre 0
+fx_post 0
