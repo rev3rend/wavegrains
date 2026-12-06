@@ -66,6 +66,7 @@ static struct {
     uint8_t cols_ok;
     int16_t d_head, d_read, d_w0, d_w1;   /* the columns drawn: write head, read head, frozen window (-1: none) */
     uint8_t strip_full;          /* draw every column next frame */
+    uint32_t mode_seen;          /* rec.mode_pub as last drawn (a new quality mode: the strip again) */
     uint32_t seeds_seen;         /* rec.seeds as of a few frames ago: the load row lights SEED while they come */
     int8_t cgrid;                /* the CHORD page's keys: their octave there, -2..+2 (C4 = 0 at 0; OCT- / OCT+) */
     uint32_t chord_keys;         /* the keys held on the CHORD page last frame */
@@ -130,8 +131,8 @@ static void msg(const char *s, int warn)
 
 static int msg_on(void) { return ui.msg[0] && (int32_t)(ui.msg_until - fm1_ms) > 0; }
 
-/* not audible yet (docs/SPEC.md "Milestones": the quality modes, milestone 4): drawn in DIM */
-static int prm_soon(uint32_t id) { return id == P_QUAL && prm[P_QUAL] != 0u; }
+/* not audible yet: drawn in DIM (none since milestone 4) */
+static int prm_soon(uint32_t id) { (void)id; return 0; }
 
 static uint32_t exp2_neg(uint32_t y100, uint32_t base)   /* base x 2^(-y100 / 100) (integers) */
 {
@@ -187,7 +188,7 @@ static void prm_text(char *b, uint32_t id)
         else
             ms_text(v < 34u ? cat(b, "REV ") : b, grain_ms(v));
         break;
-    case F_TIME: ms_text(b, (REC_MIN_D + v * (REC_N - 2u * REC_MIN_D) / 100u) * 10u / 441u); break;
+    case F_TIME: ms_text(b, (REC_MIN_D + v * (REC_N - 2u * REC_MIN_D) / 100u) * (rec.half ? 20u : 10u) / 441u); break;
     case F_SEC: cat(fix(b, 2u * v, 100u), " S"); break;
     case F_DENS: {                               /* the centre: none; counter-clockwise regular, clockwise random */
         uint32_t m = dens_mhz(v);
@@ -272,6 +273,12 @@ static uint8_t isqrt_255(int32_t pk)             /* a Q15 peak on a square-root 
 static void strip_cols(void)                     /* bring the columns' peaks up to date with what was written */
 {
     uint32_t w = rec.w_pub, c, c0, c1, n;
+    if (ui.mode_seen != rec.mode_pub) {          /* a new quality mode: a new buffer, every column again */
+        ui.mode_seen = rec.mode_pub;
+        ui.cols_ok = 0;
+        ui.strip_full = 1;
+        ui.d_head = ui.d_read = -1;
+    }
     if (!ui.cols_ok) {
         c0 = 0;
         n = REC_COLS;
@@ -287,10 +294,11 @@ static void strip_cols(void)                     /* bring the columns' peaks up 
     }
     ui.last_w = w;
     for (; n; n--, c0 = (c0 + 1u) % REC_COLS) {
-        const int16_t *s = &rec_buf[c0 * REC_PER_COL];
+        uint32_t per = REC_PER_COL, base = c0 * per;
         int32_t pk = 0, a;
-        for (c = 0; c < REC_PER_COL; c++) {
-            a = s[c] < 0 ? -s[c] : s[c];
+        for (c = 0; c < per; c++) {
+            a = rec_peek(base + c);
+            a = a < 0 ? -a : a;
             pk = a > pk ? a : pk;
         }
         ui.col_pk[c0] = isqrt_255(pk);
@@ -407,10 +415,10 @@ static void draw_top(uint32_t a)
 static uint32_t sig_pbar(uint32_t a)
 {
     (void)a;
-    return sig_mix(sig_mix(sig_mix(2166136261u, ui.page), prm[P_QUAL]), rec.freeze);
+    return sig_mix(sig_mix(sig_mix(2166136261u, ui.page), prm[P_QUAL] << 8 | rec.mode), rec.freeze);
 }
 
-static void draw_pbar(uint32_t a)                /* "GRAINS 1/12", the quality, FROZEN */
+static void draw_pbar(uint32_t a)                /* "GRAINS 1/14", the quality and its length (FREEZE: the status row) */
 {
     char b[24], *p;
     (void)a;
@@ -418,19 +426,21 @@ static void draw_pbar(uint32_t a)                /* "GRAINS 1/12", the quality, 
     unum(cat(p, "/"), NPAGES);
     cv_begin(240, PBAR_H, T_BG);
     cv_text(8, CAP_IN(S, PBAR_H), &AF_S, b, T_MID);
-    if (rec.freeze) {
-        cv_rrect(132, 2, 56, 14, 4, T_ACCENT, T_BG);
-        cv_text_in(132, CAP_IN(S, PBAR_H), 56, &AF_S, "FROZEN", T_INK, T_ACCENT);
+    {   /* the quality and its buffer's length: "HI 2.2S", "LO-FI 8.9S" */
+        uint32_t ds = rec.n * 10u / (rec.half ? 22050u : 44100u);
+        char q[16];
+        fix(cat(cat(q, QUAL_N[rec.mode % 4u]), " "), ds, 10u);
+        cat(q + str_len(q), "S");
+        cv_text_r(232, CAP_IN(S, PBAR_H), &AF_S, q, T_THEME, T_BG);
     }
-    cv_text_r(232, CAP_IN(S, PBAR_H), &AF_S, QUAL_N[prm[P_QUAL] % 4u], prm[P_QUAL] ? T_DIM : T_THEME, T_BG);
     cv_blit(0, PBAR_Y);
 }
 
 static uint32_t sig_param(uint32_t k)
 {
     uint32_t id = PAGE_KNOB[ui.page][k];
-    return sig_mix(sig_mix(sig_mix(2166136261u, ui.page), k),
-                   id == NONE ? 0xFFFFu : prm[id] | (uint32_t)prm_soon(id) << 8);
+    return sig_mix(sig_mix(sig_mix(2166136261u, ui.page), k),   /* (the mode too: TIME's milliseconds follow it) */
+                   id == NONE ? 0xFFFFu : prm[id] | (uint32_t)prm_soon(id) << 8 | (uint32_t)rec.mode << 12);
 }
 
 static void draw_bar(int32_t x, int32_t y, int32_t w, uint32_t id, uint16_t c)

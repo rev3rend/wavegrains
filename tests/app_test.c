@@ -281,7 +281,7 @@ static void controls(void)
     check("KNOB 4 clamps at the range", prm[P_DENS] == 0u);
     host_turn(EN_ALGO, 1);
     host_frame();
-    check("ALGORITHM: the quality (MID, SOON)", prm[P_QUAL] == 1u && strstr(ui.msg, "SOON") != 0);
+    check("ALGORITHM: the quality (MID)", prm[P_QUAL] == 1u && strstr(ui.msg, "QUALITY MID") != 0);
     host_turn(EN_ALGO, -1);
     host_frame();
 
@@ -359,7 +359,7 @@ static void power_cycle(void)                    /* the app's RAM gone (and the 
     snd.master_q8 = 256;
     memset(&ui, 0, sizeof ui);
     ui.drawn_page = 0xFF;
-    memset(rec_buf, 0, sizeof rec_buf);
+    memset(rec_mem, rec.mu ? 0xFF : 0, sizeof rec_mem);
     memset(fl_bore, 0, sizeof fl_bore);
     memset(fl_jet, 0, sizeof fl_jet);
     fm1_in.notes = 0;
@@ -535,7 +535,7 @@ static void quiet(void)                          /* every note off and the recor
     fm1_in.notes = 0;
     host_midi(0xB0, 123, 0);
     render(FS);
-    memset(rec_buf, 0, sizeof rec_buf);
+    memset(rec_mem, rec.mu ? 0xFF : 0, sizeof rec_mem);
     render(CTL);
 }
 
@@ -840,7 +840,7 @@ static void recorder(void)
         render(2u * FS);
         render(FS);
         for (k = 0, finite = 0; k < REC_N; k++)
-            finite += rec_buf[k] >= 32700 || rec_buf[k] <= -32700;
+            finite += rec_peek(k) >= 32700 || rec_peek(k) <= -32700;
         snprintf(m, sizeof m, "FEEDBACK 100 driven hard: the input limiter keeps the buffer from clipping (%u)", finite);
         check(m, finite < REC_N / 100u);
         prm[P_INPUT] = PRM[P_INPUT].def;
@@ -1063,6 +1063,126 @@ static void chord(void)
     quiet();
 }
 
+/* the quality modes (ALGORITHM): storage, rate, the buffer cleared; the grains at the right pitch in each; MID's top
+ * softened; mu-law's round trip; TAPE's wow */
+static double pitch_spread(uint32_t windows)     /* max - min of the pitch over windows of 0.1 s (cents) */
+{
+    uint32_t k;
+    double lo = 1e9, hi = 0;
+    for (k = 0; k < windows; k++) {
+        double f;
+        render(FS / 10u);
+        f = pitch(buf, FS / 10u);
+        if (f > 0) {
+            lo = f < lo ? f : lo;
+            hi = f > hi ? f : hi;
+        }
+    }
+    return hi > 0 ? 1200.0 * log2(hi / lo) : 0.0;
+}
+
+static void quality(void)
+{
+    static const char *const NAME[4] = {"HI", "MID", "LO-FI", "TAPE"};
+    static const uint32_t LEN[4] = {98400u, 98400u, 196800u, 196800u};
+    uint32_t q, k;
+    char m[120];
+    for (q = 0; q < 4u; q++) {                   /* each mode: its storage, the grains at the recorded pitch */
+        double f;
+        quiet();
+        prm[P_QUAL] = (uint8_t)q;
+        render(CTL);
+        snprintf(m, sizeof m, "%s: %u entries at %.0f Hz, the buffer silent", NAME[q], rec.n, rec.fs);
+        check(m, rec.mode == q && rec.n == LEN[q] && rec.fs == (q ? 22050.0f : 44100.0f) && rec_peek(1000) == 0 &&
+                 rec_peek(rec.n - 1u) == 0);
+        record_a4(FS / 2u);
+        rec.freeze = 1;
+        prm[P_WET] = 100;
+        prm[P_DENS] = 30;
+        prm[P_SIZE] = 85;
+        prm[P_TIME] = 10;
+        prm[P_SHAPE] = 0;
+        prm[P_PITCH] = 24;
+        render(FS);
+        f = pitch(FR(FS / 2u), FS / 2u);
+        snprintf(m, sizeof m, "%s: the grains read A4 back at 440 Hz (%.1f)", NAME[q], f);
+        check(m, fabs(1200.0 * log2(f / 440.0)) < (q == 3u ? 40.0 : 15.0));
+        host_frame();
+        {   /* TIME 10 %: 223 ms at HI, 447 at MID, 893 at LO-FI and TAPE (the cell redrawn with the mode) */
+            static const char *const T10[4] = {"223 MS", "447 MS", "893 MS", "893 MS"};
+            char t[24];
+            goto_page(PG_GRAINS);
+            host_frame();
+            prm_text(t, P_TIME);
+            snprintf(m, sizeof m, "%s: TIME at 10 %% is %s (%s), drawn", NAME[q], T10[q], t);
+            check(m, !strcmp(t, T10[q]) && ui.sig[2] == sig_param_k(0));
+        }
+        if (q == 2u)
+            host_png("build/shots/quality_lofi.png");
+        rec.freeze = 0;
+        prm[P_SHAPE] = 50;
+    }
+    {   /* MID's top softened: a 15 kHz tone through the delay, MID against HI */
+        static float tone[CTL], wl[CTL], wr[CTL];
+        double out[2] = {0, 0};
+        for (q = 0; q < 2u; q++) {
+            quiet();
+            prm[P_QUAL] = (uint8_t)q;
+            prm[P_SIZE] = 100;
+            prm[P_TIME] = 0;
+            prm[P_INPUT] = 70;
+            prm[P_FDBK] = 0;
+            render(2u * FS);                     /* (into the delay mode) */
+            for (k = 0; k < 2000u; k++) {
+                uint32_t i;
+                for (i = 0; i < CTL; i++)
+                    tone[i] = 0.5f * (float)sin(2.0 * M_PI * 15000.0 * (k * CTL + i) / FS);
+                rec_block(tone, wl, wr, CTL, 0);
+                if (k > 1000u)
+                    for (i = 0; i < CTL; i++)
+                        out[q] = fabs(wl[i]) > out[q] ? fabs(wl[i]) : out[q];
+            }
+        }
+        snprintf(m, sizeof m, "MID: 15 kHz softened (%.1f dB under HI's)", 20.0 * log10(out[1] / out[0] + 1e-9));
+        check(m, out[0] > 0.3 && out[1] < out[0] * 0.1);
+        prm[P_SIZE] = 60;
+    }
+    {   /* mu-law: the round trip within its step (~3 % of the value, a few units near 0) */
+        int32_t v, worst = 0;
+        for (v = -32000; v <= 32000; v += 7) {
+            int32_t e = abs(mu_dec(mu_enc(v)) - v), lim = abs(v) / 30 + 4;
+            worst = e > lim ? (e > worst ? e : worst) : worst;
+        }
+        check("mu-law: the round trip within its step everywhere", worst == 0);
+    }
+    {   /* TAPE's wow: a frozen A4 through the delay wanders in pitch; LO-FI's does not */
+        double sp[2];
+        for (q = 2u; q < 4u; q++) {
+            quiet();
+            prm[P_QUAL] = (uint8_t)q;
+            prm[P_SIZE] = 100;
+            prm[P_TIME] = 20;                    /* a loop of ~1.8 s (20 % of 8.9 s): the windows inside it */
+            prm[P_VDEPTH] = 0;                   /* (a steady A4: the flute's own vibrato and noise off) */
+            prm[P_NOISE] = 0;
+            render(2u * FS);
+            record_a4(2u * FS);                  /* (the test's buffer holds 2 s) */
+            rec.freeze = 1;
+            render(FS / 10u);
+            sp[q - 2u] = pitch_spread(15);
+            rec.freeze = 0;
+        }
+        snprintf(m, sizeof m, "TAPE: the pitch wanders (wow: %.1f cents over 1.5 s; LO-FI %.1f)", sp[1], sp[0]);
+        check(m, sp[1] > 4.0 && sp[0] < 2.0);
+    }
+    prm[P_QUAL] = 0;
+    prm[P_SIZE] = PRM[P_SIZE].def;
+    prm[P_TIME] = PRM[P_TIME].def;
+    prm[P_DENS] = PRM[P_DENS].def;
+    prm[P_VDEPTH] = PRM[P_VDEPTH].def;
+    prm[P_NOISE] = PRM[P_NOISE].def;
+    quiet();
+}
+
 /* ---------------------------------------------------------------- MIDI --- */
 static void midi(void)
 {
@@ -1153,6 +1273,7 @@ int main(void)
     sound();
     recorder();
     chord();
+    quality();
     midi();
     puts(failed ? "APP TEST FAILED" : "app test passed");
     return failed ? 1 : 0;

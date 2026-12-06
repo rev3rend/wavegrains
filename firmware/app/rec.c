@@ -23,23 +23,44 @@
  *             3 (grains) or x 1.5 (delay), then the input limiter (peaks above 0.95 held down): it rings, never
  *             explodes. One block late (32 samples: grains never read that close to the write head)
  *   INPUT     the recording gain, 1.0 at 70 %
- * Float on the FPU; the buffer in the pool (192 KB, zero at boot: silence). The quality modes come in milestone 4. */
+ *   quality   ALGORITHM (P_QUAL), as Beads' four media, in the same 192 KB of pool:
+ *               HI     44.1 kHz, 16-bit                   98 400 samples, 2.23 s
+ *               MID    22.05 kHz, 12-bit (16 stored)      98 400, 4.46 s     Beads' vintage digital
+ *               LO-FI  22.05 kHz, 8-bit mu-law            196 800, 8.93 s    Beads' clean tape
+ *               TAPE   as LO-FI, the input saturated, wow & flutter on the grains' output: Beads' dirty tape
+ *             At 22.05 kHz the whole engine (writing, grains, the delay, the feedback) runs at half the rate between a
+ *             4-pole Butterworth low-pass at 9 kHz (before taking every other sample) and the same after (zeros
+ *             stuffed between, x 2), as Beads runs its slower media. The feedback's smoothing and soft limit follow
+ *             Beads' resolution (16-bit: 0.999, none; 12-bit: 0.9, 1.3; 8-bit: 0.75, 1.75). A change of mode clears
+ *             the buffer and ends every grain (rec_reconfig)
+ * Float on the FPU; the buffer in the pool (zero at boot: silence in HI, the mode at boot). */
 #define REC_COLS 240u
-#define REC_PER_COL 410u
-#define REC_N (REC_COLS * REC_PER_COL)   /* 98 400 samples: 2.23 s at 44.1 kHz (HI, mono) */
+#define REC_N16 98400u                   /* 16-bit entries (240 columns x 410) */
+#define REC_N8 (2u * REC_N16)            /* mu-law bytes in the same memory */
+#define REC_N (rec.n)                    /* the current mode's length (entries) */
+#define REC_PER_COL (rec.n / REC_COLS)
 #define REC_MIN_D 32u                    /* the shortest delay (delay mode, TIME 0): a block */
+#define WF_N 1024u                       /* TAPE's wow & flutter line (samples at 44.1 kHz, a side) */
+enum { Q_HI, Q_MID, Q_LOFI, Q_TAPE };
 #define NG 32u                           /* grains at once, as Beads (16 measured on the unit: CPU 35 % with eight
                                           * voices, 2026-12-05; the grains ~5 % of it) */
 #define SAFE_ZONE 256                    /* Beads' head-crossing safety zone: grains fade within it */
 #define MAX_GRAIN_S 4.0f
 #define MAX_PULSE_HZ 130.81278f          /* Beads' kMaxGrainFrequency */
-#define XFADE_N 220                      /* 5 ms: Beads' instant crossfade */
-#define PREEMPT_N 4410                   /* 100 ms: Beads' preemptive crossfade */
-#define SIMPLE_N 1102                    /* 25 ms: below this gap between grains, the first is simply stolen */
+#define XFADE_N rec.xfade                 /* 5 ms: Beads' instant crossfade (samples at the mode's rate) */
+#define PREEMPT_N rec.preempt            /* 100 ms: Beads' preemptive crossfade */
+#define SIMPLE_N rec.simple              /* 25 ms: below this gap between grains, the first is simply stolen */
 #define DELAY_TRANS_S 1.5f               /* Beads' delay mode transition, its wet fade over 0.75 s */
-#define R_FS 44100.0f
+#define R_FS rec.fs                      /* the engine's rate: 44 100 or 22 050 */
 
-static int16_t rec_buf[REC_N] __attribute__((section(".pool")));
+static int16_t rec_mem[REC_N16] __attribute__((section(".pool")));   /* 192 KB: int16 (HI, MID) or mu-law bytes */
+#define REC_U8 ((uint8_t *)rec_mem)
+static float rec_wf[2][WF_N] __attribute__((section(".pool")));      /* 8 KB: TAPE's wow & flutter */
+static float mu_tab[256];                        /* mu-law byte -> -1..1 (rec_init) */
+
+/* 4-pole Butterworth low-pass at 9 kHz (44.1 kHz): two biquads (python, RBJ cookbook, Q 0.5412 and 1.3066) */
+static const float SRC_C[2][5] = {{0.189710675f, 0.379421349f, 0.189710675f, -0.301774992f, 0.060617691f},
+                                  {0.261719969f, 0.523439937f, 0.261719969f, -0.416321019f, 0.463200893f}};
 
 static const float INV_SQRT[NG + 1] = {     /* 1 / sqrt(k + 1), k = 0 .. NG (python, rounded) */
     1.0f, 0.70710678f, 0.57735027f, 0.5f, 0.4472136f, 0.40824829f, 0.37796447f, 0.35355339f, 0.33333333f, 0.31622777f,
@@ -60,6 +81,15 @@ typedef struct {
 } grain_t;
 
 static struct {
+    uint32_t n;                  /* the buffer's length in entries (REC_N16 or REC_N8) */
+    float fs;                    /* the engine's rate */
+    int32_t xfade, preempt, simple;   /* Beads' crossfade times at that rate */
+    uint8_t mode, mu, half;      /* the quality mode the buffer holds; mu-law bytes; at half the rate */
+    float fb_lp, fb_soft, hp_r;  /* Beads' feedback smoothing and soft limit for the resolution; the DC blocker's pole */
+    float src_dn[2][2], src_up[2][2][2];   /* the rate filters' states (biquad DF-II transposed) */
+    float wf_ph1, wf_ph2, wf_drift, wf_target;   /* TAPE: the wow's and the flutter's phases, a slow random drift */
+    uint32_t wf_w;
+    volatile uint32_t mode_pub;  /* bumped by every reconfiguration (the screen redraws the strip) */
     uint32_t w;                  /* the write head */
     uint32_t loop;               /* delay mode, frozen: the read head's place in its loop */
     grain_t g[NG];
@@ -81,9 +111,56 @@ static struct {
     volatile uint8_t delay_mode; /* SIZE fully clockwise */
     volatile uint32_t seeds;     /* seeds since boot: SEED KEYS note-ons, SEED CLOCK ticks (the screen, the tests) */
     volatile uint32_t grains;    /* grains started since boot (the tests) */
-} rec = {.rnd = 0x6C8E9CF5u, .trans = -DELAY_TRANS_S};
+} rec = {.n = REC_N16, .fs = 44100.0f, .xfade = 220, .preempt = 4410, .simple = 1102, .fb_lp = 0.999f,
+           .hp_r = 0.9943f, .rnd = 0x6C8E9CF5u, .trans = -1.5f};
 
 static __attribute__((always_inline)) inline uint32_t rec_wrap(int32_t i) { return (uint32_t)(i < 0 ? i + (int32_t)REC_N : i >= (int32_t)REC_N ? i - (int32_t)REC_N : i); }
+
+/* the buffer's samples, -1..1, by mode (the grains read four a sample: Hermite) */
+static FM1_FPU __attribute__((always_inline)) inline float rec_get(uint32_t i)
+{
+    return rec.mu ? mu_tab[REC_U8[i]] : (float)rec_mem[i] * (1.0f / 32768.0f);
+}
+
+static __attribute__((always_inline)) inline uint8_t mu_enc(int32_t pcm)               /* G.711 mu-law (16-bit in) */
+{
+    uint32_t sign = 0, exp = 7u, mask = 0x4000u, mant;
+    if (pcm < 0) {
+        pcm = -pcm;
+        sign = 0x80u;
+    }
+    pcm = pcm > 32635 ? 32635 : pcm;
+    pcm += 0x84;
+    while (exp && !((uint32_t)pcm & mask))
+        exp--, mask >>= 1;
+    mant = ((uint32_t)pcm >> (exp + 3u)) & 0x0Fu;
+    return (uint8_t)~(sign | exp << 4 | mant);
+}
+
+static int32_t mu_dec(uint8_t u)
+{
+    int32_t e, m, v;
+    u = (uint8_t)~u;
+    e = (u >> 4) & 7;
+    m = u & 15;
+    v = ((m << 3) + 0x84) << e;
+    v -= 0x84;
+    return (u & 0x80u) ? -v : v;
+}
+
+static FM1_FPU __attribute__((always_inline)) inline void rec_put(uint32_t i, float s)   /* s -1..1 */
+{
+    int32_t v = (int32_t)(s * 32767.0f);
+    if (rec.mu)
+        REC_U8[i] = mu_enc(v);
+    else
+        rec_mem[i] = (int16_t)(rec.mode == Q_MID ? v & ~15 : v);   /* (MID: 12 bits) */
+}
+
+static int32_t rec_peek(uint32_t i)               /* main loop (the strip): the sample, 16-bit scale */
+{
+    return rec.mu ? mu_dec(REC_U8[i]) : rec_mem[i];
+}
 
 static void rec_seed_note(uint32_t note)         /* a note-on (keys, MIDI, the arp): SEED KEYS seeds a grain */
 {
@@ -295,17 +372,17 @@ static FM1_FPU void grain_render(grain_t *g, uint32_t w0, uint32_t a, uint32_t b
                                                                        * sample; frozen, the last before the stop) */
         idx = idx < 0 ? idx + (int32_t)REC_N : idx >= (int32_t)REC_N ? idx - (int32_t)REC_N : idx;
         idx = idx < 0 ? idx + (int32_t)REC_N : idx;
-        x1 = (float)rec_buf[idx];
-        x0 = (float)rec_buf[idx + 1 < (int32_t)REC_N ? idx + 1 : idx + 1 - (int32_t)REC_N];
-        x2 = (float)rec_buf[idx > 0 ? idx - 1 : (int32_t)REC_N - 1];
-        x3 = (float)rec_buf[idx > 1 ? idx - 2 : idx - 2 + (int32_t)REC_N];
+        x1 = rec_get((uint32_t)idx);
+        x0 = rec_get((uint32_t)(idx + 1 < (int32_t)REC_N ? idx + 1 : idx + 1 - (int32_t)REC_N));
+        x2 = rec_get((uint32_t)(idx > 0 ? idx - 1 : (int32_t)REC_N - 1));
+        x3 = rec_get((uint32_t)(idx > 1 ? idx - 2 : idx - 2 + (int32_t)REC_N));
         c = (x2 - x0) * 0.5f;                    /* (x0 newer .. x3 older; t from x1 towards x2) */
         v = x1 - x2;
         w = c + v;
         aa = w + v + (x3 - x1) * 0.5f;
         bn = w + aa;
         s = ((aa * f - bn) * f + c) * f + x1;
-        s *= (1.0f / 32768.0f) * r_smooth(ramp);
+        s *= r_smooth(ramp);
         /* the envelope (Beads' GrainEnvelope::Render), the stealing envelope */
         if (g->stage == GE_SUS)
             e = 1.0f;
@@ -381,7 +458,7 @@ static FM1_FPU void rec_delay(uint32_t w0, uint32_t n, float *ol, float *or_, fl
                 loop = 0;
         } else
             r = rec_wrap((int32_t)(w0 + i) - (int32_t)d);
-        y = (float)rec_buf[r] * (1.0f / 32768.0f) * gain;
+        y = rec_get(r) * gain;
         ol[i] += y;
         or_[i] += y;
         if (i == n - 1u)
@@ -391,15 +468,19 @@ static FM1_FPU void rec_delay(uint32_t w0, uint32_t n, float *ol, float *or_, fl
     rec.win_pub = frozen ? d : 0u;
 }
 
-/* n frames: dry[] (the flute) recorded; the wet signal (grains, or the delay) into wl[], wr[]. gate: a note is held
- * (SEED KEYS' density gate) */
-static FM1_FPU __attribute__((noinline)) void rec_block(const float *dry, float *wl, float *wr, uint32_t n, int gate)
+static FM1_FPU __attribute__((always_inline)) inline float r_softclip(float x)         /* stmlib's SoftClip */
+{
+    return x < -3.0f ? -1.0f : x > 3.0f ? 1.0f : x * (27.0f + x * x) / (27.0f + 9.0f * x * x);
+}
+
+/* the engine at its rate: n frames of dry[] (the flute) recorded; the wet signal (grains, or the delay) into wl[],
+ * wr[]. gate: a note is held (SEED KEYS' density gate); clock: SEED CLOCK's ticks this block */
+static FM1_FPU void rec_core(const float *dry, float *wl, float *wr, uint32_t n, int gate, uint32_t clock)
 {
     uint32_t i, k, w0 = rec.w, frozen = rec.freeze, np, a, active = 0, nseed = 0;
     uint8_t at[12];
     float frac[12], tr[12], regular, gin = (float)prm[P_INPUT] * (1.0f / 70.0f);
-    float fb = 0.01f * (float)prm[P_FDBK], fade, dmode;
-    uint32_t clock = seq_seeds();
+    float fb = 0.01f * (float)prm[P_FDBK], fade, dmode, maxg;
     int smode = prm[P_SMODE];
     /* the delay mode's transition (SIZE fully clockwise), Beads' hysteresis */
     dmode = rec.trans > 0.0f;
@@ -409,17 +490,25 @@ static FM1_FPU __attribute__((noinline)) void rec_block(const float *dry, float 
     rec.delay_mode = (uint8_t)dmode;
     fade = (rec.trans < 0.0f ? -rec.trans : rec.trans) * (1.0f / 0.75f);
     fade = r_smooth(fade > 1.0f ? 1.0f : fade);
-    /* write the block: the flute + the feedback (one block late), the input limiter (Beads' Limiter, 0.95) */
+    /* write the block: the flute + the feedback (one block late), the input limiter (Beads' Limiter, 0.95); at 12
+     * and 8 bits Beads' soft limit around it (GranularProcessor::ProcessInternal) */
+    maxg = dmode ? 1.5f : 3.0f;
     for (i = 0; i < n; i++) {
-        float s = dry[i] * gin + rec.fbk[i] * fb * fb * (dmode ? 1.5f : 3.0f), pk = s < 0.0f ? -s : s, gain;
+        float in = dry[i] * gin, s, pk, gain;
+        if (rec.mode == Q_TAPE)                  /* TAPE: the input saturated */
+            in = 0.85f * r_softclip(1.4f * in);
+        s = in + (rec.fb_soft != 0.0f ? rec.fbk[i] * fb * (maxg / rec.fb_soft) : rec.fbk[i] * fb * fb * maxg);
+        pk = s < 0.0f ? -s : s;
         pk = pk > 40.0f ? 40.0f : pk;
         rec.lim_pk += (pk - rec.lim_pk) * (pk > rec.lim_pk ? 0.1f : 1.0f / R_FS);
         rec.lim_lp += (rec.lim_pk - rec.lim_lp) * (rec.lim_pk > rec.lim_lp ? 0.5f : 1.0f / R_FS);
         gain = rec.lim_lp <= 0.95f ? 1.0f : 0.95f / rec.lim_lp;
         s *= gain;
+        if (rec.fb_soft != 0.0f)
+            s = in + fb * (r_softclip(s * rec.fb_soft) - in);
         s = s > 1.0f ? 1.0f : s < -1.0f ? -1.0f : s;
         if (!frozen) {
-            rec_buf[rec.w] = (int16_t)(s * 32767.0f);
+            rec_put(rec.w, s);
             if (++rec.w >= REC_N)
                 rec.w = 0;
         }
@@ -469,12 +558,13 @@ static FM1_FPU __attribute__((noinline)) void rec_block(const float *dry, float 
                 wl[i] *= fade, wr[i] *= fade;
         rec.win_pub = 0;
     }
-    /* the feedback for the next block: the wet output, DC-blocked (40 Hz one-pole high-pass), smoothed (0.999) */
+    /* the feedback for the next block: the wet output, DC-blocked (40 Hz one-pole high-pass), smoothed (Beads' ONE_POLE
+     * at the resolution's coefficient) */
     for (i = 0; i < n; i++) {
-        float x = 0.5f * (wl[i] + wr[i]), y = x - rec.fb_hp_x + 0.9943f * rec.fb_hp_y;
+        float x = 0.5f * (wl[i] + wr[i]), y = x - rec.fb_hp_x + rec.hp_r * rec.fb_hp_y;
         rec.fb_hp_x = x;
         rec.fb_hp_y = y;
-        rec.fb_prev += (y - rec.fb_prev) * 0.999f;
+        rec.fb_prev += (y - rec.fb_prev) * rec.fb_lp;
         rec.fbk[i] = rec.fb_prev;
     }
     for (k = 0; k < NG; k++) {                   /* the screen: where each grain reads */
@@ -490,10 +580,128 @@ static FM1_FPU __attribute__((noinline)) void rec_block(const float *dry, float 
     rec.w_pub = rec.w;
 }
 
+/* a change of quality: the mode's storage, rate and constants; the buffer silent, every grain ended */
+static FM1_FPU __attribute__((noinline)) void rec_reconfig(uint32_t mode)
+{
+    uint32_t k;
+    rec.mode = (uint8_t)mode;
+    rec.mu = mode >= Q_LOFI;
+    rec.half = mode != Q_HI;
+    rec.n = rec.mu ? REC_N8 : REC_N16;
+    rec.fs = rec.half ? 22050.0f : 44100.0f;
+    rec.xfade = (int32_t)(0.005f * rec.fs);
+    rec.preempt = (int32_t)(0.100f * rec.fs);
+    rec.simple = (int32_t)(0.025f * rec.fs);
+    rec.fb_lp = mode == Q_HI ? 0.999f : mode == Q_MID ? 0.9f : 0.75f;
+    rec.fb_soft = mode == Q_HI ? 0.0f : mode == Q_MID ? 1.3f : 1.75f;
+    rec.hp_r = 1.0f - 6.2831853f * 40.0f / rec.fs;
+    memset(rec_mem, rec.mu ? 0xFF : 0x00, sizeof rec_mem);   /* (mu-law's silence is 0xFF) */
+    memset(rec_wf, 0, sizeof rec_wf);
+    memset(rec.src_dn, 0, sizeof rec.src_dn);
+    memset(rec.src_up, 0, sizeof rec.src_up);
+    memset(rec.fbk, 0, sizeof rec.fbk);
+    rec.w = rec.loop = rec.wf_w = 0;
+    rec.fb_prev = rec.fb_hp_x = rec.fb_hp_y = 0.0f;
+    for (k = 0; k < NG; k++) {
+        rec.g[k].stage = GE_DONE;
+        rec.g[k].remaining = 0;
+        rec.g_pub[k] = 0xFFFFFFFFu;
+    }
+    rec.w_pub = 0;
+    rec.mode_pub++;
+}
+
+static FM1_FPU __attribute__((always_inline)) inline float src_4p(float x, float st[2][2])   /* the 4-pole low-pass: both biquads */
+{
+    uint32_t b;
+    for (b = 0; b < 2u; b++) {
+        const float *c = SRC_C[b];
+        float y = c[0] * x + st[b][0];
+        st[b][0] = c[1] * x - c[3] * y + st[b][1];
+        st[b][1] = c[2] * x - c[4] * y;
+        x = y;
+    }
+    return x;
+}
+
+static FM1_FPU __attribute__((always_inline)) inline float r_sin1(float ph)            /* sin(2 pi ph), ph 0..1 (a parabola per half, refined) */
+{
+    float x = ph < 0.5f ? 16.0f * ph * (0.5f - ph) : -16.0f * (ph - 0.5f) * (1.0f - ph);
+    return x * (0.775f + 0.225f * (x < 0.0f ? -x : x));
+}
+
+/* TAPE's wow & flutter on the wet signal (44.1 kHz): a short delay whose length moves, 0.55 Hz +- 60 samples (~9
+ * cents), 6.3 Hz +- 3 (~5 cents), and a slow random drift of +- 40 (Beads' dirty tape, in spirit) */
+static FM1_FPU void rec_wowflutter(float *l, float *r, uint32_t n)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        float d, f, yl, yr;
+        uint32_t di, a, b;
+        rec.wf_ph1 += 0.55f / 44100.0f;         /* (constants: no divide at run time) */
+        rec.wf_ph1 -= rec.wf_ph1 >= 1.0f ? 1.0f : 0.0f;
+        rec.wf_ph2 += 6.3f / 44100.0f;
+        rec.wf_ph2 -= rec.wf_ph2 >= 1.0f ? 1.0f : 0.0f;
+        rec.wf_drift += (rec.wf_target - rec.wf_drift) * 0.00002f;
+        d = 400.0f + 60.0f * r_sin1(rec.wf_ph1) + 3.0f * r_sin1(rec.wf_ph2) + 40.0f * rec.wf_drift;
+        rec_wf[0][rec.wf_w] = l[i];
+        rec_wf[1][rec.wf_w] = r[i];
+        di = (uint32_t)d;
+        f = d - (float)di;
+        a = (rec.wf_w + WF_N - di) & (WF_N - 1u);
+        b = (a + WF_N - 1u) & (WF_N - 1u);
+        yl = rec_wf[0][a] + f * (rec_wf[0][b] - rec_wf[0][a]);
+        yr = rec_wf[1][a] + f * (rec_wf[1][b] - rec_wf[1][a]);
+        l[i] = yl;
+        r[i] = yr;
+        rec.wf_w = (rec.wf_w + 1u) & (WF_N - 1u);
+    }
+    if (r_uni() < 0.002f)                        /* (a new drift target now and then) */
+        rec.wf_target = 2.0f * r_uni() - 1.0f;
+}
+
+/* n frames (44.1 kHz) of the flute in, the wet signal out: the mode's rate around the engine (rec_core) */
+static FM1_FPU __attribute__((noinline)) void rec_block(const float *dry, float *wl, float *wr, uint32_t n, int gate)
+{
+    uint32_t clock = seq_seeds(), i;
+    if (prm[P_QUAL] != rec.mode && prm[P_QUAL] <= Q_TAPE)
+        rec_reconfig(prm[P_QUAL]);
+    if (!rec.half) {
+        rec_core(dry, wl, wr, n, gate, clock);
+    } else {
+        float d[CTL / 2u] = {0}, l[CTL / 2u], r[CTL / 2u];
+        uint32_t m = n / 2u;
+        for (i = 0; i < n; i++) {                /* down: the low-pass, every other sample */
+            float y = src_4p(dry[i], rec.src_dn);
+            if (i & 1u)
+                d[i >> 1] = y;
+        }
+        rec_core(d, l, r, m, gate, clock);
+        for (i = 0; i < n; i++) {                /* up: zeros between, x 2, the low-pass */
+            float xl = (i & 1u) ? 0.0f : 2.0f * l[i >> 1], xr = (i & 1u) ? 0.0f : 2.0f * r[i >> 1];
+            wl[i] = src_4p(xl, rec.src_up[0]);
+            wr[i] = src_4p(xr, rec.src_up[1]);
+        }
+        if (rec.mode == Q_TAPE)
+            rec_wowflutter(wl, wr, n);
+    }
+}
+
+static FM1_FPU void rec_mu_init(void)           /* mu_tab: every mu-law byte as a float */
+{
+    uint32_t k;
+    for (k = 0; k < 256u; k++)
+        mu_tab[k] = (float)mu_dec((uint8_t)k) * (1.0f / 32768.0f);
+}
+
 static void rec_init(void)                       /* (zero state is silence; the priority list must be a permutation,
                                                   * the random generator non-zero: xorshift stays at 0 forever) */
 {
     uint32_t k;
+    rec_mu_init();
+    if (!rec.n)                                  /* (a test's power cycle cleared the struct: HI's) */
+        rec.n = REC_N16, rec.fs = 44100.0f, rec.xfade = 220, rec.preempt = 4410, rec.simple = 1102,
+        rec.fb_lp = 0.999f, rec.hp_r = 0.9943f;
     rec.rnd = rec.rnd ? rec.rnd : 0x6C8E9CF5u;
     rec.trans = -DELAY_TRANS_S;
     for (k = 0; k < NG; k++) {

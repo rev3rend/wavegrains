@@ -189,18 +189,23 @@ Parameters (knob 0..1 mapped onto the range; defaults are STK's where it has the
 
 - **Recorder:** the flute's mix into a circular buffer, always writing unless FREEZE. INPUT is the recording gain
   (Beads' input level).
-- **The skeleton's buffer:** 98 400 16-bit mono samples (2.23 s, 192 KB of pool: 28 KB of the pool is left after
-  the flute's lines), the HI mode only.
-- **Quality** (ALGORITHM; milestone 4: the lengths follow from the pool left then):
+- **Quality** (ALGORITHM; milestone 4, built 2026-12-06), Beads' four media in the same 192 KB of pool:
 
-  | Mode | Stored as | Length | Character |
-  | --- | --- | --- | --- |
-  | HI | 44.1 kHz, 16-bit, stereo path | ~1.6 s | clean |
-  | MID | 22 kHz, 16-bit | ~3 s | softened top |
-  | LO-FI | 22 kHz, 8-bit µ-law | ~6 s | gritty |
-  | TAPE | as LO-FI, with wow & flutter and saturation | ~6 s | Beads' cassette mode |
+  | Mode | Rate | Stored as | Length | Beads | Feedback (smoothing, soft limit) |
+  | --- | --- | --- | --- | --- | --- |
+  | HI | 44.1 kHz | 16-bit | 2.23 s | clean digital | 0.999, none |
+  | MID | 22.05 kHz | 12-bit (in 16) | 4.46 s | vintage digital | 0.9, 1.3 |
+  | LO-FI | 22.05 kHz | 8-bit µ-law (G.711) | 8.93 s | clean tape | 0.75, 1.75 |
+  | TAPE | 22.05 kHz | 8-bit µ-law; the input saturated; wow & flutter on the wet signal | 8.93 s | dirty tape | 0.75, 1.75 |
 
-  Changing the mode clears the buffer (with a short fade).
+  At 22.05 kHz the whole engine (writing, grains, delay, feedback, the density's and envelopes' timing) runs at half
+  the rate between a 4-pole Butterworth low-pass at 9 kHz before taking every other sample and the same after (zeros
+  between, × 2): MID's top is softened (a 15 kHz tone 31 dB under HI's). TAPE's wow & flutter: a short delay moving
+  0.55 Hz ± 60 samples, 6.3 Hz ± 3, and a slow random drift (~20 cents of wander, measured). A change of mode clears
+  the buffer (µ-law's silence is 0xFF) and ends every grain. The page bar shows the mode and its length ("LO-FI
+  8.9S"); TIME's milliseconds follow the mode. Tested: each mode's storage and rate, the grains reading A4 back at
+  440 Hz (within 3 cents) in each, MID's softened top, µ-law's round trip, TAPE's wander (LO-FI 0.1 cents); three
+  mutations (MID at full rate, no wow, no rate filter) each fail.
 - **Grains** (milestone 3, 2026-12-05: ported from Beads' source, MIT; `firmware/app/rec.c`): up to 32 at once (as Beads; measured on the unit: 16 grains and eight voices peak at CPU 35 %, 32 grains the same, ~35 %),
   each a read head with its own position, speed, envelope and pan; Hermite interpolation; level 1 / √(grains + 1);
   faded within 256 samples of the write head and stopped where it would cross it (Beads' STOP policy). A new grain
@@ -388,7 +393,9 @@ Each can be tested on the host and heard in the emulator.
    grains, the seeds sounding, the delay mode at SIZE fully clockwise, the strip's grain marks and the grain count.
    **On the unit (2026-12-05):** 16 grains and eight voices peak at CPU ~35 %, 32 (the cap since) the same;
    "sounds great" (the author). Milestone 3 done; the grain chord (CHORD page) added on the way.
-4. **Beads' rest:** FEEDBACK with its limiter, DRY/WET, the quality modes (HI, MID, LO-FI, TAPE), delay mode.
+4. **Beads' rest** (host part done 2026-12-06): FEEDBACK with its limiter, DRY/WET and the delay mode came with
+   milestone 3; the quality modes (HI, MID, LO-FI, TAPE) now; and, asked for on the way, the author's gen~
+   DISTORTION (FX 1) with its insert (FX 2: PRE GRAINS / POST). Left: heard and measured on the unit.
 5. **Time:** the clock, PLAY, MIDI clock in / out, the arpeggiator and hold, SEED KEYS / CLOCK.
 6. **Presets:** the 8 factory sounds, 32 user slots, the SAVE screen, program change, revert, INIT.
 7. **MIDI and accessibility:** every CC, the screen reader (`sr.c`, `speak.c`), the SynthAccess JSON and its check.
