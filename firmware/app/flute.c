@@ -7,8 +7,9 @@
  * at the press), MIDI notes in (on the MIDI page's channel), hold and the arpeggiator (seq.c). Per voice and sample,
  * as STK's Flute::tick:
  *   breath = the breath envelope x the pressure, + breath x (NOISE x white noise + vibrato)
- *   temp   = -(the bore's last output through the loop filter (a one-pole, pole DAMP)), DC-blocked (pole 0.99)
- *   jet    = jettable(the jet delay of (breath - JET REFL x temp)) + END REFL x temp; jettable x (x^2 - 1), +-1
+ *   temp   = -(the bore's last output through the loop filter (a one-pole, pole DAMP))
+ *   jet    = DC-blocked (pole 0.99) jettable(the jet delay of (breath - JET REFL x temp)) + END REFL x temp;
+ *            jettable x (x^2 - 1), +-1 (STK 5.0.1: the DC blocker after the jet's non-linearity, GPS 2020)
  *   bore   = the bore delay of jet; out = 0.3 x bore x the note's gain
  * The bore delay is FS / (0.66666 f) - the loop filter's phase delay - 1 (STK overblows the 1.5-period bore to the
  * note), the jet delay EMBOUCHURE x the bore's; both fractional (linear interpolation, STK's DelayL), set per block
@@ -28,6 +29,14 @@
 #define FL_QUIET 0.0001f
 #define STEAL_N 88u              /* a stolen voice's fade (2 ms) */
 #define OUT_SCALE 0.3f           /* STK's output scaling */
+#define FL_MIX 0.6f              /* the voices' sum before VOLUME (measured at VOLUME 80 %, velocity 100, 2026-12-05):
+                                  * one voice peaks ~-14.5 dBFS, a four-note chord reaches the soft clip's knee
+                                  * (-6 dBFS), eight go into it gently. At 1.0 a four-note chord spent 25 % of its time
+                                  * in the knee (audible) */
+#ifndef FL_TUNE_FIX
+#define FL_TUNE_FIX 1.0f         /* the tuning correction (fl_render); tests/flute_test.c builds with 0 to compare the
+                                  * bare model with STK's at the same frequency */
+#endif
 #define REL_LOG2 (-0.0015f)      /* the bore's loss while the breath is released, log2 a sample of the loop: STK's
                                   * loop has a gain of ~1 at JET REFL + END REFL = 1 once the breath stops (the jet
                                   * table's slope is -1 at 0), so a low note rang for seconds. Applied once a pass
@@ -90,22 +99,37 @@ static FM1_FPU float fl_sin1(float ph)           /* sin(2 pi ph), ph 0..1: a par
     return x * (0.775f + 0.225f * (x < 0.0f ? -x : x));
 }
 
-static FM1_FPU float fl_atan(float z)            /* atan(z), z >= 0 (|error| < 0.005 rad) */
+static FM1_FPU float fl_atan(float z)            /* atan(z), z >= 0 (|error| < 2e-6 rad: a minimax polynomial) */
 {
     int inv = z > 1.0f;
-    float a;
+    float z2, a;
     if (inv)
         z = 1.0f / z;
-    a = z * (0.7853982f + 0.273f * (1.0f - z));
+    z2 = z * z;
+    a = z * (0.99997726f + z2 * (-0.33262347f + z2 * (0.19354346f + z2 * (-0.11643287f + z2 * (0.05265332f +
+                                                                                           z2 * -0.01172120f)))));
     return inv ? 1.5707963f - a : a;
 }
 
+static FM1_FPU void fl_sincos(float w, float *s, float *c)   /* sin, cos of 0 <= w <= pi (Taylor to w^11 / w^12) */
+{
+    int back = w > 1.5707963f;
+    float x = back ? 3.1415927f - w : w, x2 = x * x;
+    *s = x * (1.0f - x2 / 6.0f * (1.0f - x2 / 20.0f * (1.0f - x2 / 42.0f * (1.0f - x2 / 72.0f * (1.0f - x2 / 110.0f)))));
+    *c = 1.0f - x2 / 2.0f * (1.0f - x2 / 12.0f * (1.0f - x2 / 30.0f * (1.0f - x2 / 56.0f * (1.0f - x2 / 90.0f *
+                                                                                         (1.0f - x2 / 132.0f)))));
+    if (back)
+        *c = -*c;
+}
+
 /* the one-pole's phase delay at w (radians a sample), pole p: atan(p sin w / (1 - p cos w)) / w (STK's
- * filter_.phaseDelay(), the tuning of the bore) */
+ * filter_.phaseDelay(), the tuning of the bore). Accurate: an error of 0.005 rad was 0.08 samples of the bore at A4,
+ * enough to move a note's onset away from STK's (tests/flute_test.c) */
 static FM1_FPU float fl_pdelay(float p, float w)
 {
-    float ph = w * (1.0f / 6.2831853f), s = fl_sin1(ph), c = fl_sin1(ph + 0.25f >= 1.0f ? ph - 0.75f : ph + 0.25f);
-    float den = 1.0f - p * c;
+    float s, c, den;
+    fl_sincos(w, &s, &c);
+    den = 1.0f - p * c;
     return den > 1e-6f ? fl_atan(p * s / den) / w : 0.0f;
 }
 
@@ -322,7 +346,7 @@ static __attribute__((noinline)) void fl_notes(uint32_t n)
 
 /* ------------------------------------------------------------ the voices (FPU) --- */
 typedef struct {                 /* a block's settings, mapped once from prm[] */
-    float press, vels, atdep, noise, jr, er, pole, b0, jet, vdepth, vib, vdelay;
+    float press, vels, atdep, noise, jr, er, pole, b0, jet, emb_ct, vdepth, vib, vdelay;
     float d_atk, d_dec, d_rel, sus;   /* the envelope's steps a sample */
     float semis;                 /* the bend and TUNE, semitones */
 } fl_set_t;
@@ -352,6 +376,7 @@ static FM1_FPU void fl_settings(fl_set_t *s, uint32_t n)
     s->pole = 0.0095f * (float)prm[P_DAMP];                  /* 0 .. 0.95 */
     s->b0 = 1.0f - s->pole;
     s->jet = 0.05f + 0.0055f * (float)prm[P_EMB];            /* 0.05 .. 0.6 of the bore */
+    s->emb_ct = -4.0f * ((float)prm[P_EMB] - 59.0f);         /* (the tuning's EMBOUCHURE term, cents) */
     s->vdepth = 0.004f * (float)prm[P_VDEPTH] + 0.2f / 127.0f * (float)fl.mod;   /* 0 .. 0.4, + 0.2 the wheel */
     s->vdelay = 0.02f * (float)prm[P_VDELAY];                /* 0 .. 2 s */
     s->sus = 0.01f * (float)prm[P_SUS];
@@ -369,15 +394,16 @@ static FM1_FPU void fl_render(uint32_t vi, const fl_set_t *s, float *o, uint32_t
     float f, w, D, Dj, fb, fj, press, gain, rel, env = v->env, vibg, last = v->last, lp = v->lp, dcx = v->dcx, dcy = v->dcy;
     uint32_t i, ib, ij, bw = v->bw, jw = v->jw, rng = v->rng, at;
     /* the delays: the bore FS / (0.66666 f) - the loop filter's phase delay - 1, the jet EMBOUCHURE x that */
-    {   /* STK's tuning runs sharp ("not perfect": the jet and the DC blocker move the resonance too): measured at the
-         * defaults (EMBOUCHURE 0.31, DAMP 0.65; pitch sweeps on the host, 2026-12-05) ~+45 cents in the middle, more
-         * below F#4; corrected here to within ~7 cents from E3 to C6 (G3 -14). EMBOUCHURE moves it (~+5 cents per
-         * 0.01 less jet) and DAMP a little: TUNE corrects. The register is EMBOUCHURE's too: 0.30..0.31 keeps E3..C6
-         * on the fundamental; below E3 the model may overblow to the twelfth (D#3 does at the default: below a real
-         * flute's range; less PRESSURE helps) */
-        float lo = 66.0f - (float)v->note;
-        f = 440.0f * fl_exp2(((float)v->note - 69.0f + s->semis - 0.45f - (lo > 0.0f ? 0.024f * lo : 0.0f)) *
-                             (1.0f / 12.0f)) * 0.66666f;
+    {   /* the tuning (measured on the host against the note, 2026-12-05: STK 5.0.1's model, DC blocker after the jet):
+         * at EMBOUCHURE 0.37 the bare model runs ~20 cents flat around C5, less towards both ends (a parabola:
+         * -20 + 0.052 (note - 72)^2, within ~6 cents from A#2 to G#6), and ~4 cents flatter per EMBOUCHURE step
+         * (0.0055 of jet) above 59: both corrected here, so EMBOUCHURE changes the timbre and the register, not the
+         * pitch. DAMP moves it a little (TUNE corrects) */
+        float d = (float)v->note - 72.0f, cb;
+        d = d < -26.0f ? -26.0f : d > 26.0f ? 26.0f : d;
+        cb = -20.0f + 0.052f * d * d + s->emb_ct;
+        f = 440.0f * fl_exp2(((float)v->note - 69.0f + s->semis - FL_TUNE_FIX * 0.01f * cb) * (1.0f / 12.0f)) *
+            0.66666f;
     }
     w = 6.2831853f * f * (1.0f / FL_FS);
     w = w > 3.0f ? 3.0f : w;
@@ -419,12 +445,8 @@ static FM1_FPU void fl_render(uint32_t vi, const fl_set_t *s, float *o, uint32_t
         rng = rng * 1664525u + 1013904223u;
         bp = press * env;
         bp += bp * (s->noise * (float)(int32_t)rng * (1.0f / 2147483648.0f) + vibg);
-        lp = s->b0 * last + s->pole * lp;        /* the loop filter: -(it), DC-blocked */
+        lp = s->b0 * last + s->pole * lp;        /* the loop filter: -(it) */
         temp = -lp;
-        y = temp - dcx + 0.99f * dcy;
-        dcx = temp;
-        dcy = y;
-        temp = y;
         pd = bp - s->jr * temp;
         jet[jw] = pd;                            /* the jet delay: written, then read Dj back (DelayL) */
         r = (jw - ij) & (JET_N - 1u);
@@ -432,7 +454,10 @@ static FM1_FPU void fl_render(uint32_t vi, const fl_set_t *s, float *o, uint32_t
         jw = (jw + 1u) & (JET_N - 1u);
         x = pd * (pd * pd - 1.0f);               /* the jet table */
         x = x > 1.0f ? 1.0f : x < -1.0f ? -1.0f : x;
-        x += s->er * temp;
+        y = x - dcx + 0.99f * dcy;               /* the DC blocker on the jet's output */
+        dcx = x;
+        dcy = y;
+        x = y + s->er * temp;
         x *= rel;
         bore[bw] = x;                            /* the bore delay */
         r = (bw - ib) & (BORE_N - 1u);
@@ -482,7 +507,7 @@ static FM1_FPU __attribute__((noinline)) void fl_block(float *o, uint32_t n)
             fl_render(i, &s, o, n);
             on++;
         }
-    vol = 0.01f * (float)prm[P_VOL];
+    vol = FL_MIX * 0.01f * (float)prm[P_VOL];
     for (i = 0; i < n; i++)
         o[i] *= vol;
     for (i = 0; i < 27u; i++) {                  /* the held keys whose note sounds (their LEDs) */

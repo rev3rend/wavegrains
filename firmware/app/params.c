@@ -57,7 +57,7 @@ static const prm_t PRM[NPRM] = {
     [P_PRND] = {"PITCH", 0, 100, 0, F_PCT, S, 0},    [P_HRND] = {"SHAPE", 0, 100, 0, F_PCT, S, 0},
     [P_SMODE] = {"MODE", 0, 2, 0, F_ENUM, S, SMODE_N},   [P_SDIV] = {"DIVISION", 0, 8, 2, F_ENUM, S, SDIV_N},
     [P_KPITCH] = {"KEY PITCH", 0, 100, 0, F_PCT, S, 0},  [P_INPUT] = {"INPUT", 0, 100, 70, F_PCT, S, 0},
-    [P_PRESS] = {"PRESSURE", 0, 100, 81, F_X2, S, 0},    [P_EMB] = {"EMBOUCHURE", 0, 100, 47, F_JET, S, 0},
+    [P_PRESS] = {"PRESSURE", 0, 100, 81, F_X2, S, 0},    [P_EMB] = {"EMBOUCHURE", 0, 100, 59, F_JET, S, 0},
     [P_NOISE] = {"NOISE", 0, 100, 38, F_NOISE, S, 0},    [P_VELS] = {"VELOCITY", 0, 100, 50, F_PCT, S, 0},
     [P_JREFL] = {"JET REFL", 0, 100, 50, F_N01, S, 0},   [P_EREFL] = {"END REFL", 0, 100, 50, F_N01, S, 0},
     [P_DAMP] = {"DAMP", 0, 100, 68, F_POLE, S, 0},       [P_ATDEP] = {"AT DEPTH", 0, 100, 50, F_X05, S, 0},

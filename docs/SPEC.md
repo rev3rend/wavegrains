@@ -118,31 +118,44 @@ Sample rate: the FM-1's (~44.1 kHz). Single-precision float on the FPU. Stereo o
 
 ### The flute (8 voices)
 
-A port of STK `Flute::tick`, per voice:
+A port of STK 5.0.1's `Flute::tick`, per voice (checked against STK itself: `tests/flute_test.c`, below):
 
 - breath = the breath envelope × PRESSURE × (1 + velocity and aftertouch terms) × (1 + NOISE × white noise) +
   vibrato;
 - the bore's output through the loop filter (`OnePole`, DAMP), pressure difference = breath − JET REFL × that,
   through the jet delay (length = EMBOUCHURE × the bore delay), `JetTable` (x³ − x, clipped to ±1), DC-blocked
-  (`PoleZero`), + END REFL × the filtered bore output, into the bore delay (`DelayL`, linear interpolation, its length
-  from the note's frequency and the bend);
+  (`PoleZero`; after the jet as STK has had it since 2020: the skeleton blocked the reflection, as older STK did),
+  + END REFL × the filtered bore output, into the bore delay (`DelayL`, linear interpolation, its length from the
+  note's frequency and the bend, minus the loop filter's phase delay, computed accurately: a 2 % error there moves a
+  note's onset away from STK's);
 - out: the bore delay's output × 0.3 (STK's scaling), × velocity / 127 (STK's output gain).
 - **Release** (found in the build): with JET REFL + END REFL = 1 STK's loop gain stays ~1 once the breath stops (the
   jet table's slope is −1 at 0), so a low note rang on for seconds. While released, the bore loses 0.99896 a sample
   (applied once a pass round the loop): every note dies −80 dB ~0.2 s after its breath.
-- **Tuning** (measured on the host): STK's tuning runs sharp (~+45 cents in the middle at the defaults, more low
-  down); a fitted correction keeps E3..C6 within ~7 cents (G3 −14). EMBOUCHURE moves it (~+5 cents per 0.01 less jet);
-  TUNE corrects.
-- **Register:** EMBOUCHURE decides it as on a real flute: 0.30..0.31 keeps E3..C6 on the fundamental; lower notes may
-  overblow to the twelfth (D#3 does at the default: below a real flute's range; less PRESSURE helps). A flute note
-  takes ~0.2..0.4 s to speak (the jet's oscillation builds up from the breath noise).
+- **Against STK** (milestone 2, 2026-12-05): `tools/gen_flute_ref.sh` builds STK 5.0.1's own `Flute` (double
+  precision) and writes `tests/flute_ref.h` for five cases (`tests/flute_cases.h`: notes F3..E5, other pressures,
+  jets, reflections, attacks); `tests/flute_test.c` plays them through `flute.c` (float, the tuning correction off):
+  the onsets agree within 5 % of the peak (A4, C4: 1e-4; correlation ≥ 0.9999), the sustained tones in pitch (within
+  0.8 cents), level (0.00 dB) and shape (correlation ≥ 0.9998). Breaking the jet table, moving the DC blocker or a 2 %
+  error in the phase delay each fail it.
+- **Register:** EMBOUCHURE decides it, as on a real flute. With STK 5.0.1's model 0.37 (the default, knob 59; STK's
+  own 0.32 overblows many low notes to the twelfth) keeps every note from C3 to G#6 on its fundamental; A#2 and below
+  may overblow, A6 and above leave the model's range. A note takes ~0.2..0.4 s to speak (the jet's oscillation
+  builds up).
+- **Tuning** (measured on the host): the bare model runs up to ~20 cents flat around C5, less towards both ends, and
+  ~4 cents flatter per EMBOUCHURE step; a fitted correction (−20 + 0.052 (note − 72)² cents, plus the EMBOUCHURE term)
+  keeps F#3..E6 within ±2 cents and C3..G#6 within ~10, at any EMBOUCHURE: it changes the timbre and the register,
+  not the pitch. DAMP moves the pitch a little (TUNE corrects).
+- **Level:** the voices' sum × 0.6 before VOLUME: one voice peaks ~−14.5 dBFS (velocity 100, VOLUME 80 %), a
+  four-note chord reaches the soft clip's knee (−6 dBFS), eight go into it gently. (At 1.0 a four-note chord spent
+  25 % of its time in the knee.)
 
 Parameters (knob 0..1 mapped onto the range; defaults are STK's where it has them):
 
 | Parameter | Range | Default | STK |
 | --- | --- | --- | --- |
 | PRESSURE | 0..2 (the breath envelope's peak) | 1.62 | `maxPressure_` (STK: 1.3 / 0.8 at full amplitude) |
-| EMBOUCHURE | jet delay 0.05..0.60 of the bore | 0.31 (register, above) | `setJetDelay` (control 2) |
+| EMBOUCHURE | jet delay 0.05..0.60 of the bore | 0.37 (register, above) | `setJetDelay` (control 2) |
 | NOISE | 0..0.4 | 0.15 | `noiseGain` (control 4) |
 | VELOCITY | velocity's share of the pressure: × (1 + 0.5 × VELOCITY × (vel − 100) / 100) | 50 % | — |
 | JET REFL | 0..1 | 0.5 | `setJetReflection` |
@@ -271,8 +284,7 @@ Parameters (knob 0..1 mapped onto the range; defaults are STK's where it has the
 
 - The CC numbers above are a proposal (siblings' numbers where shared); to confirm before v1.0.
 - Reversed grains (Beads plays grains backwards on part of its SIZE range?): to decide in milestone 3.
-- The level: one voice peaks ~−19 dBFS before MASTER (8 voices fit under the soft clip); to tune by ear on the unit.
-- The low register: notes below E3 may overblow (above); a note-dependent EMBOUCHURE or PRESSURE could extend it.
+- The level (above): to confirm by ear on the unit, through the speaker and headphones.
 - The `fl_` prefix of flute.c shares its first letters with the platform's flash driver (`fl_write`, `fl_far`): no
   clash, but a rename (`flu_`) would read better.
 - The grain count (16) and the voice count (8) at full load: measured in the emulator, then CPU on the unit; if too
@@ -298,8 +310,10 @@ Each can be tested on the host and heard in the emulator.
    code was at hand: the flute already runs 8 voices with the breath envelope, vibrato, velocity, aftertouch, bend
    and stealing; the arpeggiator, hold, the transport, MIDI clock and both seed modes (counted, not yet sounding)
    came from Blue Vocoder's seq.c.
-2. **The flute:** compared against STK's own `Flute` compiled on the host (reference output in the tests), the
-   tuning and the low register refined, the levels; CPU measured on the unit.
+2. **The flute** (host part done 2026-12-05): compared against STK 5.0.1's own `Flute` (the DC blocker moved to
+   STK's place, the phase delay made accurate), the register (EMBOUCHURE 0.37: C3..G#6), the tuning (±2 cents in the
+   middle, independent of EMBOUCHURE), the level. Left: the CPU of eight voices measured on the unit, and the sound
+   heard there.
 3. **The grains:** TIME / SIZE / PITCH / SHAPE / DENSITY, the randomization, stereo, FREEZE, the buffer strip's grain
    markers; CPU measured.
 4. **Beads' rest:** FEEDBACK with its limiter, DRY/WET, the quality modes (HI, MID, LO-FI, TAPE), delay mode.
