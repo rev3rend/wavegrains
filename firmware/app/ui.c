@@ -544,8 +544,9 @@ static void draw_load(uint32_t a)                /* CPU (the audio ISR), the see
     cv_begin(240, 17, T_BG);
     cat(unum(cat(b, "CPU "), cpu_pct()), "%");
     cv_text(8, CAP_IN(S, 17), &AF_S, b, cpu_pct() > 80u ? T_REC : T_MID);
-    if (rec.delay_mode)                          /* the grains sounding, or DLY in delay mode */
-        str_cpy(b, "DLY", sizeof b);
+    if (rec.delay_mode)                          /* the grains sounding, or LOOP in the grains' delay mode (not "DLY":
+                                                  * that read as the DELAY effect) */
+        str_cpy(b, "LOOP", sizeof b);
     else
         unum(cat(b, "G "), rec.active);
     cv_text(62, CAP_IN(S, 17), &AF_S, b, rec.active || rec.delay_mode ? T_THEME : T_DIM);
@@ -578,15 +579,35 @@ static uint32_t sig_foot(uint32_t a)
     if (msg_on())
         for (i = 0; ui.msg[i]; i++)
             h = sig_mix(h, (uint8_t)ui.msg[i]);
-    return sig_mix(h, (uint32_t)msg_on() << 2 | ui.msg_warn << 1 | (uint32_t)splash);
+    if (ui.page == PG_GLO)                       /* (the profile: GLOBAL's footer) */
+        for (i = 0; i < NPROF; i++)
+            h = sig_mix(h, snd.prof_q8[i] * 100u / 256u);
+    return sig_mix(sig_mix(h, (uint32_t)msg_on() << 2 | ui.msg_warn << 1 | (uint32_t)splash), rec.cap);
+}
+
+/* the GLOBAL page's footer: the audio ISR's time by part, % of a half buffer (sound.c's profile, the unit only), and
+ * the grain cap: "FL 30 GR 45 DI 8 PH 6 DL 3 \xB7 CAP 32" */
+static void prof_text(char *b)
+{
+    static const char *const NM[NPROF] = {"FL ", " GR ", " DI ", " PH ", " DL "};
+    uint32_t k;
+    char *p = b;
+    for (k = 0; k < NPROF; k++)
+        p = unum(cat(p, NM[k]), snd.prof_q8[k] * 100u / 256u);
+    unum(cat(p, " \xB7 CAP "), rec.cap ? rec.cap : NG);
 }
 
 static void draw_foot(uint32_t a)
 {
     int on = msg_on();
+    char pr[48];
     const char *s = on ? ui.msg : ui.save_on ? "SAVE: STORE \xB7 OTHER BUTTONS: CANCEL" :
                     fm1_ms - ui.t0 < SPLASH_MS ? APP_NAME " " APP_VERSION : HINT[ui.page];
     (void)a;
+    if (!on && !ui.save_on && fm1_ms - ui.t0 >= SPLASH_MS && ui.page == PG_GLO) {
+        prof_text(pr);
+        s = pr;
+    }
     cv_begin(240, FOOT_H, T_BG);
     cv_rect(0, 0, 240, 1, T_LINE);
     cv_text_in(0, CAP_IN(S, FOOT_H) + 1, 240, &AF_S, s, on ? (ui.msg_warn ? T_REC : T_TEXT) : T_DIM, T_BG);

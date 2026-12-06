@@ -396,8 +396,9 @@ static FM1_FPU void dly_run(float *l, float *r, uint32_t n)   /* n (32) samples 
     }
 }
 
-/* the rest of the chain, from sound.c after DRY/WET and the POST distortion: PHASER, then DELAY */
-static FM1_FPU __attribute__((noinline)) void fx_tail(float *l, float *r, uint32_t n)
+/* the rest of the chain, from sound.c after DRY/WET and the POST distortion: PHASER, then DELAY (sound.c times each:
+ * fx_phaser, dly_run) */
+static FM1_FPU __attribute__((noinline)) void fx_phaser(float *l, float *r, uint32_t n)
 {
     uint32_t mode = prm[P_PMODE], i;
     if (mode != ph_mode) {                       /* the phaser switched on, off or over: from silence */
@@ -410,5 +411,12 @@ static FM1_FPU __attribute__((noinline)) void fx_tail(float *l, float *r, uint32
         for (i = 0; i < n; i++)
             l[i] *= PH_MAKEUP, r[i] *= PH_MAKEUP;
     }
-    dly_run(l, r, n);
+}
+
+static FM1_FPU __attribute__((noinline)) void fx_delay(float *l, float *r, uint32_t n) { dly_run(l, r, n); }
+
+static void fx_tail(float *l, float *r, uint32_t n)   /* both (the tests) */
+{
+    fx_phaser(l, r, n);
+    fx_delay(l, r, n);
 }

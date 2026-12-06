@@ -721,6 +721,20 @@ static void recorder(void)
     render(FS / 2u);
     snprintf(m, sizeof m, "DENSITY 0, long grains: at most %u at once (%u)", NG, rec.active);
     check(m, rec.active <= NG && rec.active >= NG - 2u);
+    {   /* the grain cap: a load above 85 % (audio_cpu_q8, the unit's measure, set here) lowers it to 8 and the grains
+         * follow; below 70 % it comes back to NG */
+        audio_cpu_q8 = 240u;                     /* 94 % */
+        render(FS / 2u);
+        snprintf(m, sizeof m, "the cap: at 94 %% load it falls to 8, the grains with it (cap %u, %u sounding)", rec.cap,
+                 rec.active);
+        check(m, rec.cap == 8u && rec.active <= 8u + 3u);
+        audio_cpu_q8 = 100u;                     /* 39 % */
+        render(2u * FS);
+        render(2u * FS);
+        snprintf(m, sizeof m, "the cap: at 39 %% it climbs back to %u (cap %u, %u sounding)", NG, rec.cap, rec.active);
+        check(m, rec.cap == NG && rec.active >= NG - 4u);
+        audio_cpu_q8 = 0;
+    }
 
     quiet();                                     /* a note recorded, then the grains read it back after it ended */
     prm[P_DENS] = 20;
@@ -865,6 +879,14 @@ static void recorder(void)
     d = REC_MIN_D + 20u * (REC_N - 2u * REC_MIN_D) / 100u;   /* 19 680 samples */
     render(2u * FS);
     check("SIZE fully clockwise: the delay mode, no grains", rec.delay_mode && rec.active == 0u);
+    goto_page(PG_GRAINS);
+    host_frame();
+    {
+        uint32_t lp = ink_rows(LOAD_Y, LOAD_Y + 17u);
+        char t[16];
+        str_cpy(t, rec.delay_mode ? "LOOP" : "?", sizeof t);
+        check("the load row says LOOP in the delay mode (not DLY: the DELAY effect)", lp > 5u && !strcmp(t, "LOOP"));
+    }
     record_a4(4096);
     render(FS);
     for (i = 0; i < FS; i++)
@@ -1329,6 +1351,20 @@ static void timing(void)
     tap(B_PLAY);
     render(CTL);
     check("PLAY again: MIDI Stop", count_out(0xFC) == 1u && !arp.run);
+    {   /* the GLOBAL page's profile at its widest (every part at 99 %): drawn, nothing cut */
+        uint32_t k;
+        for (k = 0; k < NPROF; k++)
+            snd.prof_q8[k] = 254u;
+        goto_page(PG_GLO);
+        host_clipped = 0;
+        frames(200);
+        host_png("build/shots/global_profile.png");
+        snprintf(m, sizeof m, "GLOBAL: the profile in the footer at its widest, nothing cut (%u)", host_clipped);
+        check(m, host_clipped == 0u && ink_rows(FOOT_Y, 240u) > 5u);
+        for (k = 0; k < NPROF; k++)
+            snd.prof_q8[k] = 0;
+        goto_page(PG_GRAINS);
+    }
     prm[P_CLKOUT] = 0;
     tap(B_PLAY);
     render(FS / 4u);

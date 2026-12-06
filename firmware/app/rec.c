@@ -111,6 +111,9 @@ static struct {
     volatile uint8_t delay_mode; /* SIZE fully clockwise */
     volatile uint32_t seeds;     /* seeds since boot: SEED KEYS note-ons, SEED CLOCK ticks (the screen, the tests) */
     volatile uint32_t grains;    /* grains started since boot (the tests) */
+    volatile uint8_t cap;        /* grains allowed at once now: NG, lowered while the audio ISR is near its limit
+                                  * (rec_load); 0 at boot means NG */
+    uint8_t cap_t;               /* halves since the cap last moved */
 } rec = {.n = REC_N16, .fs = 44100.0f, .xfade = 220, .preempt = 4410, .simple = 1102, .fb_lp = 0.999f,
            .hp_r = 0.9943f, .rnd = 0x6C8E9CF5u, .trans = -1.5f};
 
@@ -160,6 +163,22 @@ static FM1_FPU __attribute__((always_inline)) inline void rec_put(uint32_t i, fl
 static int32_t rec_peek(uint32_t i)               /* main loop (the strip): the sample, 16-bit scale */
 {
     return rec.mu ? mu_dec(REC_U8[i]) : rec_mem[i];
+}
+
+/* the grain cap (once a half buffer, sound.c): the audio ISR's load (audio.c audio_cpu_q8, /256 of a half, averaged
+ * over ~93 ms) above 85 %: one grain fewer every 4 halves (~12 ms); below 70 %: one more every 32 (~93 ms, the
+ * average's own time); never under 8. Found on the unit (2026-12-07): 32 long grains at 130 a second in HI with every
+ * effect on asked for 151 % of the time there is; capped, the texture thins a little instead of the sound breaking */
+#define CAP_MIN 8u
+static void rec_load(uint32_t cpu_q8)
+{
+    uint32_t cap = rec.cap ? rec.cap : NG;
+    rec.cap_t++;
+    if (cpu_q8 > 218u && cap > CAP_MIN && rec.cap_t >= 4u)
+        cap--, rec.cap_t = 0;
+    else if (cpu_q8 < 179u && cap < NG && rec.cap_t >= 32u)
+        cap++, rec.cap_t = 0;
+    rec.cap = (uint8_t)cap;
 }
 
 static void rec_seed_note(uint32_t note)         /* a note-on (keys, MIDI, the arp): SEED KEYS seeds a grain */
@@ -329,6 +348,24 @@ static FM1_FPU __attribute__((noinline)) void grain_start(float transpose, float
     /* the level and the pan: 1 / sqrt(grains + 1); the pan's spread grows with the grains and STEREO */
     for (k = 0; k < NG; k++)
         n += !grain_done(&rec.g[k]);
+    {   /* the cap (rec_load): above it, the active grains with the least left (not already fading) fade in 5 ms,
+         * as many as it takes to leave room for this one */
+        uint32_t cap = rec.cap ? rec.cap : NG, live = 0;
+        for (k = 0; k < NG; k++)
+            live += &rec.g[k] != g && !grain_done(&rec.g[k]) && rec.g[k].steal_dec == 0.0f;
+        while (live >= cap) {
+            int32_t best = -1, br = 0x7FFFFFFF;
+            for (k = 0; k < NG; k++)
+                if (&rec.g[k] != g && !grain_done(&rec.g[k]) && rec.g[k].steal_dec == 0.0f && rec.g[k].remaining < br)
+                    br = rec.g[k].remaining, best = (int32_t)k;
+            if (best < 0)
+                break;
+            grain_fade(&rec.g[best], XFADE_N);
+            if (rec.g[best].steal_dec == 0.0f)   /* (a grain with less left than the fade: it ends by itself) */
+                rec.g[best].steal_dec = 1.0f / (float)XFADE_N;
+            live--;
+        }
+    }
     amp = INV_SQRT[n];                           /* 1 / sqrt(n + 1) */
     (void)regularity;
     spread = 0.01f * (float)prm[P_STEREO] * 0.5f * (float)(n + 1);
@@ -348,63 +385,99 @@ static FM1_FPU __attribute__((noinline)) void grain_start(float transpose, float
     grain_sort();
 }
 
-/* one grain over [a, b) of the block: w0 the write head at the block's start */
-static FM1_FPU void grain_render(grain_t *g, uint32_t w0, uint32_t a, uint32_t b, float *ol, float *or_, int frozen)
+/* one grain over [a, b) of the block: w0 the write head at the block's start. The hot loop of the instrument (32
+ * grains x 44 100 samples a second in HI): the grain's fields in locals (a store to ol / or_ could alias them, which
+ * reloads every field every sample), the storage's branch taken once (mu: a template parameter, the two cases
+ * compiled apart), Hermite's four reads direct when they do not wrap, the head-crossing fade only near the head, the
+ * envelope's curve skipped while it sustains (measured on the unit 2026-12-07: 32 long grains in HI were over 100 %
+ * of the audio ISR's time with the effects) */
+static FM1_FPU __attribute__((always_inline)) inline void grain_render_t(grain_t *g, uint32_t w0, uint32_t a,
+                                                                          uint32_t b, float *ol, float *or_, int frozen,
+                                                                          const int mu)
 {
-    const int32_t tail = (int32_t)REC_N << 10, zone = SAFE_ZONE << 10;
-    uint32_t i;
-    int32_t adv = (frozen ? 0 : 1024) - g->speed;
-    for (i = a; i < b && !grain_done(g); i++) {
-        int32_t d, di, idx;
-        float f, x0, x1, x2, x3, c, v, w, aa, bn, s, e, t, base, ramp;
-        g->delay += adv;
-        if (g->delay < 0 || g->delay >= tail) {  /* Beads' STOP policy: it would cross the write head */
-            g->delay = 0;
-            g->stage = GE_DONE;
+    const int32_t n = (int32_t)REC_N, tail = n << 10, zone = SAFE_ZONE << 10;
+    const int16_t *b16 = rec_mem;
+    const uint8_t *b8 = REC_U8;
+    int32_t delay = g->delay, rem = g->remaining;
+    const int32_t adv = (frozen ? 0 : 1024) - g->speed;
+    float ph = g->ph, steal = g->steal;
+    const float steal_dec = g->steal_dec, gl = g->gl, gr = g->gr, smooth = g->smooth;
+    uint32_t stage = g->stage, i;
+    int32_t head = frozen ? (int32_t)w0 - 1 : (int32_t)w0;   /* the newest sample: w0 + i (frozen: the last one) */
+    float inc = g->inc[stage < GE_DONE ? stage : 0];
+#define RG(k) (mu ? mu_tab[b8[k]] : (float)b16[k] * (1.0f / 32768.0f))
+    for (i = a; i < b; i++) {
+        int32_t di, idx;
+        float f, x0, x1, x2, x3, c, v, w, aa, bn, s, e;
+        delay += adv;
+        if (delay < 0 || delay >= tail) {        /* Beads' STOP policy: it would cross the write head */
+            delay = 0;
+            stage = GE_DONE;
             break;
         }
-        d = g->delay >= tail / 2 ? tail - g->delay : g->delay;
-        ramp = d < zone ? (float)d * (1.0f / (float)zone) : 1.0f;
-        di = g->delay >> 10;
-        f = (float)(g->delay & 1023) * (1.0f / 1024.0f);
+        di = delay >> 10;
+        f = (float)(delay & 1023) * (1.0f / 1024.0f);
         /* the sample di (+ f) behind the newest one: Hermite between the older (di + 1) and the newer (di) */
-        idx = (frozen ? (int32_t)w0 - 1 : (int32_t)(w0 + i)) - di;   /* (the newest sample: w0 + i, written this
-                                                                       * sample; frozen, the last before the stop) */
-        idx = idx < 0 ? idx + (int32_t)REC_N : idx >= (int32_t)REC_N ? idx - (int32_t)REC_N : idx;
-        idx = idx < 0 ? idx + (int32_t)REC_N : idx;
-        x1 = rec_get((uint32_t)idx);
-        x0 = rec_get((uint32_t)(idx + 1 < (int32_t)REC_N ? idx + 1 : idx + 1 - (int32_t)REC_N));
-        x2 = rec_get((uint32_t)(idx > 0 ? idx - 1 : (int32_t)REC_N - 1));
-        x3 = rec_get((uint32_t)(idx > 1 ? idx - 2 : idx - 2 + (int32_t)REC_N));
+        idx = (frozen ? head : head + (int32_t)i) - di;
+        idx = idx < 0 ? idx + n : idx >= n ? idx - n : idx;
+        idx = idx < 0 ? idx + n : idx;
+        if (idx >= 2 && idx + 1 < n) {           /* (the common case: no wrap) */
+            x0 = RG(idx + 1);
+            x1 = RG(idx);
+            x2 = RG(idx - 1);
+            x3 = RG(idx - 2);
+        } else {
+            x1 = RG(idx);
+            x0 = RG(idx + 1 < n ? idx + 1 : idx + 1 - n);
+            x2 = RG(idx > 0 ? idx - 1 : n - 1);
+            x3 = RG(idx > 1 ? idx - 2 : idx - 2 + n);
+        }
         c = (x2 - x0) * 0.5f;                    /* (x0 newer .. x3 older; t from x1 towards x2) */
         v = x1 - x2;
         w = c + v;
         aa = w + v + (x3 - x1) * 0.5f;
         bn = w + aa;
         s = ((aa * f - bn) * f + c) * f + x1;
-        s *= r_smooth(ramp);
+        if (delay < zone || delay > tail - zone) {   /* near the write head: the fade */
+            int32_t d = delay >= tail / 2 ? tail - delay : delay;
+            s *= r_smooth((float)d * (1.0f / (float)zone));
+        }
         /* the envelope (Beads' GrainEnvelope::Render), the stealing envelope */
-        if (g->stage == GE_SUS)
+        if (stage == GE_SUS)
             e = 1.0f;
         else {
-            t = g->stage == GE_ATK ? g->ph : 1.0f - g->ph;
-            base = g->stage == GE_ATK ? t : (t * t) * (t * t);
-            e = base + (r_smooth(t) - base) * g->smooth;
+            float t = stage == GE_ATK ? ph : 1.0f - ph, base = stage == GE_ATK ? t : (t * t) * (t * t);
+            e = base + (r_smooth(t) - base) * smooth;
         }
-        g->ph += g->inc[g->stage];
-        if (g->ph >= 1.0f) {
-            float over = (g->ph - 1.0f) / g->inc[g->stage];
-            g->stage++;
-            g->ph = g->stage < GE_DONE ? over * g->inc[g->stage] : 0.0f;
+        ph += inc;
+        if (ph >= 1.0f) {                        /* the next stage */
+            float over = (ph - 1.0f) / inc;
+            stage++;
+            inc = g->inc[stage < GE_DONE ? stage : 0];
+            ph = stage < GE_DONE ? over * inc : 0.0f;
         }
-        g->steal -= g->steal_dec;
-        s *= e * (g->steal > 0.0f ? g->steal : 0.0f);
-        ol[i] += s * g->gl;
-        or_[i] += s * g->gr;
-        g->remaining--;
+        steal -= steal_dec;
+        s *= e * (steal > 0.0f ? steal : 0.0f);
+        ol[i] += s * gl;
+        or_[i] += s * gr;
+        rem--;
+        if (stage >= GE_DONE || steal <= 0.0f)
+            break;
     }
-    if (grain_done(g))
-        g->remaining = 0;
+#undef RG
+    g->delay = delay;
+    g->ph = ph;
+    g->steal = steal;
+    g->stage = (uint8_t)stage;
+    g->remaining = stage >= GE_DONE || steal <= 0.0f ? 0 : rem;
+}
+
+static FM1_FPU void grain_render(grain_t *g, uint32_t w0, uint32_t a, uint32_t b, float *ol, float *or_, int frozen)
+{
+    if (rec.mu)
+        grain_render_t(g, w0, a, b, ol, or_, frozen, 1);
+    else
+        grain_render_t(g, w0, a, b, ol, or_, frozen, 0);
 }
 
 /* the density's triggers over the block: Beads' RenderPulseTrain. Returns how many, their samples and fractions */

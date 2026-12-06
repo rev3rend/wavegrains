@@ -6,6 +6,7 @@
  * clip, the MASTER pot. DISTORTION (fx.c) on the flute before the grains (INSERT PRE) or on the output (POST), then the
  * PHASER and the DELAY. */
 #define IABS(x) ((x) < 0 ? -(x) : (x))
+enum { PR_FLUTE, PR_GRAINS, PR_DIST, PR_PHASER, PR_DELAY, NPROF };   /* the profile's parts (the GLOBAL page) */
 
 static struct {
     float dry[CTL], wl[CTL], wr[CTL];
@@ -14,7 +15,31 @@ static struct {
     volatile uint8_t pk_req;
     volatile uint8_t stopped;    /* app_audio_stop (an update is coming): silence from here on */
     volatile int32_t master_q8;  /* the MASTER pot, 0 .. 256 (ui.c) */
+    uint32_t blocks;             /* blocks since boot: every HALF_FRAMES / CTL-th starts a half buffer */
+    uint32_t prof_t[NPROF];      /* TIMER4 ticks in each part this half buffer (24 MHz; the unit only) */
+    uint32_t prof_rem[NPROF];
+    volatile uint32_t prof_q8[NPROF];   /* each part's share of a half buffer, /256, averaged over ~93 ms (as audio.c's
+                                         * audio_cpu_q8 for the whole render): the GLOBAL page's profile */
 } snd = {.master_q8 = 256};
+
+#define PROF_HALF_TICKS (HALF_FRAMES * 544u)   /* a half buffer in TIMER4 ticks (audio.c DAC_TICKS: 544 a frame) */
+#define PROF_AVG 32u                            /* halves averaged (~93 ms) */
+#if FM1_HOST
+#define PROF(k, stmt) stmt                      /* (no TIMER4 on the host) */
+#else
+#define PROF(k, stmt) do { uint32_t t0_ = fm1_ticks(); stmt; snd.prof_t[k] += fm1_ticks() - t0_; } while (0)
+#endif
+
+static __attribute__((noinline)) void snd_prof_half(void)   /* a half's start: the last half's shares, averaged */
+{
+    uint32_t k;
+    for (k = 0; k < NPROF; k++) {
+        uint32_t load = snd.prof_q8[k] * (PROF_AVG - 1u) + snd.prof_t[k] * 256u / PROF_HALF_TICKS + snd.prof_rem[k];
+        snd.prof_q8[k] = load / PROF_AVG;
+        snd.prof_rem[k] = load % PROF_AVG;
+        snd.prof_t[k] = 0;
+    }
+}
 
 static int32_t sat16(int32_t s) { return s > 32767 ? 32767 : s < -32767 ? -32767 : s; }
 
@@ -42,16 +67,17 @@ static FM1_FPU __attribute__((noinline)) void snd_mix(int32_t *q, uint32_t n)
 {
     uint32_t i;
     float m = 0.01f * (float)prm[P_WET], gd = (1.0f - m) * (1.0f + m) * 0.75f, gw = m * (2.0f - m) * 1.5f;
-    fl_block(snd.dry, n);
-    fx_pre(snd.dry, n);                          /* DISTORTION, INSERT PRE: the flute before the grains (fx.c) */
-    rec_block(snd.dry, snd.wl, snd.wr, n, snd_gate());
+    PROF(PR_FLUTE, fl_block(snd.dry, n));
+    PROF(PR_DIST, fx_pre(snd.dry, n));           /* DISTORTION, INSERT PRE: the flute before the grains (fx.c) */
+    PROF(PR_GRAINS, rec_block(snd.dry, snd.wl, snd.wr, n, snd_gate()));
     for (i = 0; i < n; i++) {
         float d = gd * snd.dry[i];
         snd.wl[i] = d + gw * snd.wl[i];
         snd.wr[i] = d + gw * snd.wr[i];
     }
-    fx_post(snd.wl, snd.wr, n);                  /* DIST INSERT POST: the whole output */
-    fx_tail(snd.wl, snd.wr, n);                  /* then the PHASER and the DELAY (fx.c) */
+    PROF(PR_DIST, fx_post(snd.wl, snd.wr, n));   /* DIST INSERT POST: the whole output */
+    PROF(PR_PHASER, fx_phaser(snd.wl, snd.wr, n));   /* then the PHASER and the DELAY (fx.c) */
+    PROF(PR_DELAY, fx_delay(snd.wl, snd.wr, n));
     for (i = 0; i < n; i++) {
         q[2u * i] = (int32_t)(snd_soft(snd.wl[i]) * 32767.0f);
         q[2u * i + 1u] = (int32_t)(snd_soft(snd.wr[i]) * 32767.0f);
@@ -72,6 +98,12 @@ static void snd_block(int32_t *out, uint32_t n)
     if (snd.stopped == 1u) {                     /* app_audio_stop: the voices end (fl.stop_req), silence */
         snd.stopped = 2;
         fl.stop_req = 1;
+    }
+    if (snd.blocks++ % (HALF_FRAMES / CTL) == 0u) {
+#if !FM1_HOST
+        snd_prof_half();
+#endif
+        rec_load(audio_cpu_q8);                  /* the grain cap follows the load (rec.c) */
     }
     seq_clock(n);
     snd_mix(q, n);

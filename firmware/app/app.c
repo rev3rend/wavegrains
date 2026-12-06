@@ -24,6 +24,9 @@
 #endif
 #define APP_ID 0x62879383u       /* this app's records in the store (store.c): every app its own (setup/new_project.py
                                   * drew it), so another firmware's data in the same flash reads as empty */
+#ifndef FM1_HOST
+#define FM1_HOST 0               /* 1 on the host platform (tests/host_platform.h): the host tests, the emulator */
+#endif
 
 #include "params.c"
 #include "seq.c"
