@@ -196,7 +196,7 @@ Parameters (knob 0..1 mapped onto the range; defaults are STK's where it has the
   | TAPE | as LO-FI, with wow & flutter and saturation | ~6 s | Beads' cassette mode |
 
   Changing the mode clears the buffer (with a short fade).
-- **Grains** (milestone 3, 2026-12-05: ported from Beads' source, MIT; `firmware/app/rec.c`): up to 16 at once,
+- **Grains** (milestone 3, 2026-12-05: ported from Beads' source, MIT; `firmware/app/rec.c`): up to 32 at once (as Beads; 16 measured first on the unit: CPU 35 % with eight voices),
   each a read head with its own position, speed, envelope and pan; Hermite interpolation; level 1 / √(grains + 1);
   faded within 256 samples of the write head and stopped where it would cross it (Beads' STOP policy). A new grain
   takes the one with the least left, and the next few are faded quickly (5 ms, the gap between grains, 100 ms:
@@ -224,7 +224,7 @@ Parameters (knob 0..1 mapped onto the range; defaults are STK's where it has the
   wet m (2 − m) × 1.5 (the grains' 1 / √n levels made up).
 - Output: stereo (the flute in the middle, the grains panned), soft-clipped, × MASTER.
 - **Tested** (`tests/app_test.c`): no grains at the centre; 14.1 grains a second at DENSITY 20, ~7 at 80; never
-  more than 16; a recorded note read back after it ended; PITCH +12 an octave up (879.7 Hz from A4); backwards in
+  more than 32; a recorded note read back after it ended; PITCH +12 an octave up (879.7 Hz from A4); backwards in
   SIZE's lower third; STEREO 0 left = right, 100 spread; FREEZE keeps the grains; the seeds; FEEDBACK bounded; the
   delay mode. Seven mutations of rec.c (PITCH, reverse, DENSITY's sides, the pan, the KEYS gate, KEY PITCH, the
   limiter) each fail it.

@@ -10,7 +10,7 @@
  *             in SIZE's lower third), for SIZE's duration (+ SIZE RND: 8 ms .. ~4 s, Beads' curve), under SHAPE's
  *             envelope (+ SHAPE RND: square, decay, bell, reverse), at 1 / sqrt(the grains sounding + 1), panned by
  *             STEREO; Hermite interpolation; faded near the write head and stopped where it would cross it
- *   steal     up to NG grains; a new one takes the one with the least left, and the next few are faded quickly
+ *   steal     up to NG (32) grains; a new one takes the one with the least left, and the next few are faded quickly
  *             (Beads' crossfades: 5 ms, the gap between grains, 100 ms) so the texture does not break
  *   triggers  DENSITY: below the centre a regular pulse (slow at the centre, 130 Hz fully left), above it random
  *             (Poisson-like, up to 65 Hz), none at the centre. SEED FREE: always; KEYS: each note-on seeds a grain
@@ -27,7 +27,8 @@
 #define REC_PER_COL 410u
 #define REC_N (REC_COLS * REC_PER_COL)   /* 98 400 samples: 2.23 s at 44.1 kHz (HI, mono) */
 #define REC_MIN_D 32u                    /* the shortest delay (delay mode, TIME 0): a block */
-#define NG 16u                           /* grains at once (Beads: 32 on a slower chip; measured: docs/SPEC.md) */
+#define NG 32u                           /* grains at once, as Beads (16 measured on the unit: CPU 35 % with eight
+                                          * voices, 2026-12-05; the grains ~5 % of it) */
 #define SAFE_ZONE 256                    /* Beads' head-crossing safety zone: grains fade within it */
 #define MAX_GRAIN_S 4.0f
 #define MAX_PULSE_HZ 130.81278f          /* Beads' kMaxGrainFrequency */
@@ -40,8 +41,10 @@
 static int16_t rec_buf[REC_N] __attribute__((section(".pool")));
 
 static const float INV_SQRT[NG + 1] = {     /* 1 / sqrt(k + 1), k = 0 .. NG (python, rounded) */
-    1.0f, 0.70710678f, 0.57735027f, 0.5f, 0.4472136f, 0.40824829f, 0.37796447f, 0.35355339f, 0.33333333f,
-    0.31622777f, 0.30151134f, 0.28867513f, 0.27735010f, 0.26726124f, 0.25819889f, 0.25f, 0.24253563f};
+    1.0f, 0.70710678f, 0.57735027f, 0.5f, 0.4472136f, 0.40824829f, 0.37796447f, 0.35355339f, 0.33333333f, 0.31622777f,
+    0.30151134f, 0.28867513f, 0.2773501f, 0.26726124f, 0.25819889f, 0.25f, 0.24253563f, 0.23570226f, 0.22941573f,
+    0.2236068f, 0.21821789f, 0.21320072f, 0.20851441f, 0.20412415f, 0.2f, 0.19611614f, 0.19245009f, 0.18898224f,
+    0.18569534f, 0.18257419f, 0.1796053f, 0.1767767f, 0.17407766f};
 
 enum { GE_ATK, GE_SUS, GE_REL, GE_DONE };
 

@@ -6,7 +6,7 @@ fm1_timer5_irq 4918
 aud_fade_half 17
 fl_block 966
 fl_notes 736
-rec_block 12715
+rec_block 12604
 snd_mix 20
 seq_rt 0
 arp_next 55
