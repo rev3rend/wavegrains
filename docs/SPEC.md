@@ -1,6 +1,6 @@
 # Wavegrains: specification
 
-Version 0.1 (skeleton: milestone 1 built 2026-12-05) · R. Luke DuBois
+Version 1.0 (released 2026-12-07) · R. Luke DuBois
 
 ## What it is
 
@@ -106,7 +106,7 @@ screen, redrawn only on change; the buffer strip by columns).
 - Status row: FREEZE, HOLD, ARP, the voices (`V 3/8`: sounding / VOICES), the octave. Load row: CPU (the audio
   ISR's share, red over 80 %), `SEED FREE / KEYS / CLOCK` (lit a moment per seed), the clock (INT / RUN / EXT), the
   output's meter. Parameters not audible yet are drawn DIM, and the page's hint says `DIM: SOON`.
-- At power-on the footer shows `WAVEGRAINS v0.1` for 3 s; then hints, or for 2 s what just happened.
+- At power-on the footer shows `WAVEGRAINS v1.0` for 3 s; then hints, or for 2 s what just happened.
 
 ### The other pages
 

@@ -2,15 +2,13 @@
  * Copyright (C) 2026 M-Vave-OP1 contributors
  * Copyright (C) 2026 R. Luke DuBois */
 /* Wavegrains (docs/SPEC.md): an 8-voice physical-model flute (STK's Flute) feeding a granular sampler after Mutable
- * Instruments' Beads. v0.1 is the skeleton (milestone 1): every control and page wired, the flute playing, the
- * recorder running with Beads' delay mode as its read side, the presets and settings kept; the grains' engine, the
- * quality modes and the effects come in the next milestones. The app contract's five hooks (app.h) and the parts, in
- * dependency order:
+ * Instruments' Beads, then DISTORTION, PHASER and DELAY. The app contract's hooks (app.h) and the parts, in dependency
+ * order:
  *   params.c  every setting: ranges, defaults, pages, CCs, the units shown
  *   seq.c     hold, the arpeggiator, the transport and MIDI clock, the seeding clock, MIDI out (Blue Vocoder's)
  *   rec.c     the recorder (a circular buffer in the pool) and the grains (after Beads); the seeds
  *   flute.c   the flute: STK's jet / bore waveguide x 8 voices, the notes, MIDI in (float on the FPU)
- *   fx.c      the effects: DISTORTION (the author's gen~ distortion), its insert (PRE / POST)
+ *   fx.c      the effects: DISTORTION (the author's gen~ distortion, PRE / POST), PHASER (gen~ Phaser2), DELAY
  *   sound.c   the audio ISR: MIDI, the flute, the recorder, DRY/WET, the output
  *   data.c    the settings record, the factory and user presets
  *   ui.c      the panel: pages, the buffer strip, the SAVE screen, controls, LEDs, lazy drawing
@@ -20,7 +18,7 @@
 #define APP_NAME "WAVEGRAINS"
 #endif
 #ifndef APP_VERSION
-#define APP_VERSION "v0.1"       /* build.py --release X.Y */
+#define APP_VERSION "v1.0"       /* build.py --release X.Y */
 #endif
 #define APP_ID 0x62879383u       /* this app's records in the store (store.c): every app its own (setup/new_project.py
                                   * drew it), so another firmware's data in the same flash reads as empty */

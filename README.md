@@ -1,9 +1,42 @@
 # Wavegrains
 
-An 8-voice STK physical-model flute feeding a Beads-style granular sampler, for the M-VAVE FM-1.
+An 8-voice physical-model flute feeding a granular sampler, for the **M-VAVE FM-1** pocket synthesizer. Version 1.0.
 
-Custom firmware for the **M-VAVE FM-1** pocket synthesizer, version 0.1, in development. What it is and how
-it plays: [docs/SPEC.md](docs/SPEC.md).
+- **Try it in your browser:** [the emulator](https://rev3rend.github.io/wavegrains/webapp/emu/)
+- **Install it on an FM-1:** [the web installer](https://rev3rend.github.io/wavegrains/webapp/installer/) (Chrome or
+  Edge, over USB), or download the package from [Releases](https://github.com/rev3rend/wavegrains/releases)
+- **How it plays:** [docs/SPEC.md](docs/SPEC.md)
+
+## What it is
+
+- **The flute:** a port of the [Synthesis ToolKit](https://github.com/thestk/stk)'s `Flute` (Perry Cook and Gary
+  Scavone, CCRMA), 8 voices, checked against STK itself: pressure, embouchure (it overblows into the upper registers
+  as a real flute does), breath noise, jet and end reflections, damping, a breath envelope, vibrato, velocity and
+  aftertouch
+- **The grains:** after Mutable Instruments' [Beads](https://github.com/pichenettes/eurorack) (Émilie Gillet): up to
+  32 grains over the flute's recording, TIME / SIZE / PITCH / DENSITY / SHAPE, randomization, feedback, DRY/WET,
+  stereo spread, reverse grains, FREEZE, a delay/looper mode (LOOP), four quality modes (HI, MID, LO-FI, TAPE with
+  wow and flutter), grains seeded freely, from the keys or from the clock
+- **The grain chord:** play a chord on the CHORD page and the grains pick their pitches from it
+- **Effects:** a distortion before or after the grains, a phaser with a univibe mode (both from the author's gen~
+  patches), a stereo or ping-pong delay that can follow the tempo
+- Arpeggiator, hold, a PLAY transport with MIDI clock in and out
+- **16 factory sounds and 16 user presets**, named and saved on the unit, chosen by Program Change
+- **Full MIDI:** a CC for every parameter, in and out, pitch bend, aftertouch, clock and transport
+- **Accessibility:** speaks through the [fm1-reader](https://github.com/charlesvestal/fm1-reader) screen reader, and
+  ships a MIDItoSpeech device file (`docs/synthaccess/Wavegrains.json`) for
+  [synthaccess](https://github.com/IDMNYU/synthaccess)
+- Shows up over USB as "Wavegrains FM-1"; the CPU load and a per-part profile on the GLOBAL page, and a grain cap
+  that follows the load so the sound never breaks up
+
+## Install
+
+With the [web installer](https://rev3rend.github.io/wavegrains/webapp/installer/), or from a checkout:
+`python3 tools/fm1_install.py wavegrains-1.0.fwsc` (needs `mido` and `python-rtmidi`). The package identity is
+`FM-1_900`. Back to the official firmware: the installer's "Return to official V15", or
+`python3 tools/fm1_install.py --stock`. Read "Safety" below first.
+
+## Development
 
 Built on the **FM-1 Firmware Kit**: the platform of [Felucca](https://github.com/hugelton/Felucca) (Leo Kuroshita,
 Hügelton Instruments) as [M-Vave-OP1](https://github.com/janschulten/m-vave-op1) runs it.
