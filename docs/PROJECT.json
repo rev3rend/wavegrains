@@ -1,0 +1,16 @@
+{
+  "name": "WAVEGRAINS",
+  "title": "Wavegrains",
+  "description": "An 8-voice STK physical-model flute feeding a Beads-style granular sampler, for the M-VAVE FM-1.",
+  "kind": "synth",
+  "version": "0.1",
+  "authors": "R. Luke DuBois",
+  "year": 2026,
+  "app_id": "0x62879383",
+  "features": {
+    "trs_midi": true,
+    "ci": true,
+    "graphify": true
+  },
+  "made": "2026-12-05"
+}

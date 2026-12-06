@@ -1,0 +1,294 @@
+# Wavegrains: specification
+
+Version 0.1 (skeleton) · R. Luke DuBois
+
+## What it is
+
+Wavegrains is a polyphonic physical-model flute feeding a granular sampler, for the M-VAVE FM-1. Two systems in
+series:
+
+1. **The flute:** 8 voices of the CCRMA STK `Flute` model (Perry Cook's jet / bore waveguide), played by the keys and
+   by MIDI. Every parameter of the model is on a knob: breath pressure, embouchure (jet delay), breath noise, the jet
+   and end reflections, the loop filter, vibrato, and a per-note breath envelope. Velocity and aftertouch add
+   pressure, so overblowing into higher registers can be played.
+2. **The grains:** the 8 voices are mixed and recorded continuously into a buffer, as with the audio input of Mutable
+   Instruments' Beads. Grains read from that buffer with Beads' controls: TIME, SIZE, PITCH, SHAPE, DENSITY, their
+   randomization, FEEDBACK, DRY/WET and stereo spread. FREEZE stops the recording. Four quality modes trade
+   fidelity for buffer length. At DENSITY's centre with no triggers it becomes a delay / looper. Grains can also be
+   seeded by the keys or by the clock.
+
+The output is stereo. The effects after the grains will be specified later (out of v1's first milestones). It has an
+arpeggiator and hold, 8 factory presets and 32 user presets, a full MIDI implementation (a CC for every parameter, in
+and out; program change; pitch bend; aftertouch; clock and transport), and accessibility in the manner of the
+author's other FM-1 firmwares: the FM-1 Screen Reader protocol and a SynthAccess MIDItoSpeech JSON sidecar. The
+project ends with a GitHub Pages site carrying the browser emulator and the web installer.
+
+The FM-1 has no audio input: the flute is the only source the grains hear.
+
+Sources (reimplemented in C for the FM-1, not vendored; both MIT-style licensed, credited in LICENSING.md):
+
+- STK: https://github.com/thestk/stk, `Flute` (https://ccrma.stanford.edu/software/stk/classstk_1_1Flute.html) and
+  what it uses (`DelayL`, `OnePole`, `PoleZero`, `JetTable`, `Noise`, `SineWave`, `ADSR`).
+- Beads: https://github.com/pichenettes/eurorack/tree/master/beads, its manual
+  https://pichenettes.github.io/mutable-instruments-documentation/modules/beads/.
+
+## Controls
+
+The keys play the flute in every mode (except on the SAVE screen's name field). Pages open with their printed
+buttons; KNOB 1..4 always edit the four parameters of the page on screen.
+
+| Control | Action | What it does |
+| --- | --- | --- |
+| 27 keys (F3..G5) | press / release | Flute note on / off at the octave shift, velocity 100 (the arp's input with ARP on). In SEED KEYS mode a note-on also seeds a grain |
+| OCT− / OCT+ | press | Octave shift −2..+2 |
+| OCT− + OCT+ | hold 5 s | Reserved by the platform (recovery) |
+| HOME | press | GRAINS page; pressed again: GRAINS 2, then RANDOM, then GRAINS |
+| HOME | hold ≥ 0.5 s | Revert: the stored preset again (`*` on screen shows the sound differs from it) |
+| EDIT | press; again | FLUTE page; again: BORE page |
+| ENV | press | BREATH page (the per-note breath envelope) |
+| LFO | press | VIBRATO page |
+| SCL | press | SEED page (what triggers grains) |
+| FX | press | FX page: "SOON" (effects specified later) |
+| GLO | press; again | GLOBAL page; again: MIDI page |
+| ARP | tap | Arpeggiator on / off |
+| ARP | hold ≥ 0.5 s | ARP page; with ARP held, PRESETS sets the tempo |
+| SEQ | press | Hold (latch) on / off: released keys keep sounding until hold is off or a new chord is played |
+| REC | press | FREEZE on / off: the recorder stops writing; grains keep reading the frozen buffer. REC's LED lit while frozen |
+| PLAY | press | Transport run / stop: MIDI Start / Stop and clock out (CLOCK OUT on); the arp and CLOCK seeding step on its ticks. While following an incoming clock: stops / continues them, sends nothing, LED blinks |
+| SAVE | tap | SAVE screen (below) |
+| SAVE | hold ≥ 0.5 s | INIT: a plain sound (as the defaults below), shown as NEW |
+| SAVE screen | PRESETS / KNOB 1..3 / SAVE | PRESETS: the user slot U01..U32. KNOB 1: the name's cursor, KNOB 2: its letter, KNOB 3: clear. SAVE stores; any other button cancels |
+| SELECT | turn | Next / previous page: GRAINS, GRAINS 2, RANDOM, SEED, FLUTE, BORE, BREATH, VIBRATO, ARP, FX, GLOBAL, MIDI |
+| ALGORITHM | turn | Recorder quality: HI, MID, LO-FI, TAPE (below) |
+| PRESETS | turn | Browse presets F1..F8, U01..U32; loads on turn. With ARP held: the tempo 40..240 BPM |
+| KNOB 1..4 | turn | The four parameters of the page on screen |
+| MASTER pot | turn | Output level (read by the app, smoothed) |
+
+### Pages
+
+| Page | KNOB 1 | KNOB 2 | KNOB 3 | KNOB 4 |
+| --- | --- | --- | --- | --- |
+| GRAINS (home) | TIME | SIZE | PITCH | DENSITY |
+| GRAINS 2 | SHAPE | FEEDBACK | DRY/WET | STEREO |
+| RANDOM | TIME RND | SIZE RND | PITCH RND | SHAPE RND |
+| SEED | MODE (FREE / KEYS / CLOCK) | DIVISION | KEY PITCH | INPUT |
+| FLUTE | PRESSURE | EMBOUCHURE | NOISE | VELOCITY |
+| BORE | JET REFL | END REFL | DAMP | AT DEPTH |
+| BREATH | ATTACK | DECAY | SUSTAIN | RELEASE |
+| VIBRATO | RATE | DEPTH | DELAY | — |
+| ARP | MODE | RATE | OCTAVES | GATE |
+| FX | SOON | — | — | — |
+| GLOBAL | TUNE | BEND RANGE | VOLUME | VOICES (1..8) |
+| MIDI | CHANNEL (OMNI, 1..16) | CLOCK (INT / EXT / AUTO) | CLOCK OUT | MIDI OUT |
+
+## Screens
+
+240 × 240, dark: near-black background, teal / sea-green text and bars, a pale aqua accent for what is live (the
+write head, active grains, FREEZE), dim green-grey for inactive parts. Every screen is drawn lazily (a signature per
+screen, redrawn only on change; the buffer strip by columns).
+
+### GRAINS (home), GRAINS 2, RANDOM
+
+- Top bar: WAVEGRAINS (large font), the preset (`F1 BREATHY` / `U03 NAME`, `*` if changed), the quality mode.
+- **The buffer strip** (full width, ~80 px high): the recorder's buffer as a min / max waveform per column, the write
+  head as a vertical line (still, in the accent colour, while frozen), every live grain as a marker at its read
+  position with its width = its size, and the TIME window (the region TIME and TIME RND reach) shaded.
+- The page's four values as labelled bars (KNOB 1..4).
+- Status line: FREEZE, SEED mode, ARP, HOLD, clock (INT / EXT), the voices sounding as 8 dots, octave, grains alive,
+  CPU (the audio ISR's share, red over 80 %).
+- At power-on the footer shows `WAVEGRAINS v0.1` for 3 s; then hints, or for 2 s what just happened.
+
+### The other pages
+
+The page name, its four values as labelled bars with their units ("EMBOUCHURE 0.32", "ATTACK 120 MS", "DIVISION
+1/16T"), the status line and a small buffer strip at the top so the grains stay visible.
+
+### SAVE
+
+The target slot, the name (12 characters: space A..Y 0..9 - .) with its cursor, the hints.
+
+## Sound
+
+Sample rate: the FM-1's (~44.1 kHz). Single-precision float on the FPU. Stereo out.
+
+### The flute (8 voices)
+
+A port of STK `Flute::tick`, per voice:
+
+- breath = the breath envelope × PRESSURE × (1 + velocity and aftertouch terms) × (1 + NOISE × white noise) +
+  vibrato;
+- the bore's output through the loop filter (`OnePole`, DAMP), pressure difference = breath − JET REFL × that,
+  through the jet delay (length = EMBOUCHURE × the bore delay), `JetTable` (x³ − x, clipped to ±1), DC-blocked
+  (`PoleZero`), + END REFL × the filtered bore output, into the bore delay (`DelayL`, linear interpolation, its length
+  from the note's frequency and the bend);
+- out: the bore delay's output × 0.3 (STK's scaling), × the voice's level.
+
+Parameters (knob 0..1 mapped onto the range; defaults are STK's where it has them):
+
+| Parameter | Range | Default | STK |
+| --- | --- | --- | --- |
+| PRESSURE | 0..1.2 | 0.9 | `startBlowing` amplitude |
+| EMBOUCHURE | jet delay 0.05..0.6 of the bore | 0.32 | `setJetDelay` (control 2) |
+| NOISE | 0..0.4 | 0.15 | `noiseGain` (control 4) |
+| VELOCITY | velocity → pressure 0..100 % | 50 % | — |
+| JET REFL | 0..1 | 0.5 | `setJetReflection` |
+| END REFL | 0..1 | 0.5 | `setEndReflection` |
+| DAMP | loop filter pole 0..0.95 | 0.7 | `filter_.setPole(0.7 − …)` |
+| AT DEPTH | aftertouch → pressure 0..+0.5 | 0.25 | — |
+| ATTACK / DECAY | 1 ms..5 s | 5 ms / 10 ms | `adsr_` |
+| SUSTAIN | 0..1 | 1 | |
+| RELEASE | 1 ms..8 s | 10 ms | |
+| VIB RATE | 0.1..12 Hz | 5.9 Hz | control 11 |
+| VIB DEPTH | 0..0.1 of the breath | 0.02 | control 1 |
+| VIB DELAY | 0..2 s fade-in | 0 | — |
+| TUNE | ±100 cents | 0 | |
+| BEND RANGE | 0..12 semitones | 2 | |
+| VOICES | 1..8 | 8 | |
+
+- Voice allocation: a free voice, or the oldest. A voice ends (and costs nothing) when its envelope has released and
+  its output has stayed below −90 dB for 50 ms. A stolen voice ramps out over 2 ms first.
+- Delay lines sized for the lowest note playable (MIDI 24 with the bend, ~1400 samples a voice), in the pool.
+- The 8 voices are summed (with the GLOBAL VOLUME, a soft clip above −6 dBFS) into the recorder and the dry path
+  (mono; the grains make the stereo).
+
+### The grains (after Beads)
+
+- **Recorder:** the flute's mix into a circular buffer, always writing unless FREEZE. INPUT is the recording gain
+  (Beads' input level).
+- **Quality** (ALGORITHM), the buffer in the pool (~280 KB; lengths approximate, settled by the code):
+
+  | Mode | Stored as | Length | Character |
+  | --- | --- | --- | --- |
+  | HI | 44.1 kHz, 16-bit, stereo path | ~1.6 s | clean |
+  | MID | 22 kHz, 16-bit | ~3 s | softened top |
+  | LO-FI | 22 kHz, 8-bit µ-law | ~6 s | gritty |
+  | TAPE | as LO-FI, with wow & flutter and saturation | ~6 s | Beads' cassette mode |
+
+  Changing the mode clears the buffer (with a short fade).
+- **Grains:** up to 16 at once (measured; more if the budget allows), each reading the buffer with its own position,
+  size, pitch (resampling, linear interpolation), envelope and pan.
+  - TIME: how far back from the write head a grain starts (0..the whole buffer); TIME RND randomizes it.
+  - SIZE: 10 ms..the buffer's length / 2 (exponential); negative half reverses grains as in Beads (SIZE below its
+    centre = backwards); SIZE RND randomizes it.
+  - PITCH: −24..+24 semitones (detents on semitones); PITCH RND randomizes it.
+  - SHAPE: the grain envelope, from a sharp rectangle via a smooth bell to a reversed ramp (Beads' range); SHAPE RND.
+  - DENSITY: centre = no free-running grains; clockwise more grains at a regular rate, counter-clockwise more at
+    random (Poisson) times, as in Beads.
+  - STEREO: grain pan spread 0..1 (random pan per grain).
+- **Delay mode:** DENSITY at its centre and no seeds: the output reads the buffer as a delay / looper — TIME is the
+  delay, SIZE the loop window (as Beads at density 12 o'clock).
+- **FEEDBACK:** the grains' output back into the recorder, 0..1, through a soft limiter (Beads' behaviour: it
+  self-oscillates gracefully, never blows up).
+- **DRY/WET:** the flute against the grains, equal power.
+- Output: stereo, soft-clipped, × MASTER.
+
+### Seeding (SEED page)
+
+- MODE FREE: DENSITY only. KEYS: each note-on (keys, MIDI, the arp) also seeds a grain. CLOCK: a grain every
+  DIVISION of the tempo (the internal or MIDI clock): 1/4, 1/8, 1/16, 1/32, with dotted and triplet values. DENSITY
+  keeps adding its own grains in every mode.
+- KEY PITCH (KEYS mode): 0 = grains at PITCH; 1 = a seeded grain is transposed by its note relative to C4.
+
+## Timing and sequencing
+
+- **Arpeggiator** (Solinaesque's / Blue Vocoder's): ARP tap on / off, ARP held its page; modes up, down, up-down,
+  random, as played; rate 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32; octaves 1..4; gate 10..100 %; tempo 40..240 BPM
+  (ARP held + PRESETS). Its notes go out over USB-MIDI.
+- **Hold:** SEQ (and MIDI CC 64, the sustain pedal, while it is down).
+- **Clock:** a sample-counting clock in the audio ISR. CLOCK INT (incoming ignored), EXT (only an incoming clock),
+  AUTO (default: an incoming clock followed while it comes, the internal one 0.5 s after it stops). PLAY as above.
+- No step sequencer in v1.
+
+## What is stored
+
+- **Settings record:** GLOBAL and MIDI pages, the last preset, the quality mode, a version byte.
+- **Presets:** every sound parameter (the flute, breath, vibrato, grains, random, seed, arp, quality) and a 12-char
+  name. 8 factory presets in flash (F1..F8, e.g. BREATHY, OVERBLOWN, CLOUD, FROZEN CHOIR, SHIMMER, TAPE LOOP,
+  SCATTER, DELAY), 32 user presets U01..U32 (~150 B each: several per 4 KB record, a version byte per record, damaged
+  or older values clamped to their ranges).
+- The buffer's audio is not stored.
+
+## MIDI
+
+- **Notes:** the keys (and the arp) send note-on / off on CHANNEL (OMNI: channel 1) over USB (MIDI OUT on). Notes in
+  over USB and TRS on CHANNEL (OMNI: any) play the flute with their velocity. Not echoed.
+- **Pitch bend:** ± BEND RANGE on all voices.
+- **Aftertouch:** channel pressure on all sounding voices, poly pressure per note: + AT DEPTH × pressure.
+- **Program change:** 0..7 F1..F8, 8..39 U01..U32.
+- **CCs, in and out** (a knob turned sends its CC with MIDI OUT on; a CC received sets the value, not sent back):
+
+  | Page | CCs |
+  | --- | --- |
+  | GRAINS | TIME 22, SIZE 23, PITCH 24, DENSITY 25 |
+  | GRAINS 2 | SHAPE 26, FEEDBACK 27, DRY/WET 28, STEREO 29 |
+  | RANDOM | TIME RND 85, SIZE RND 86, PITCH RND 87, SHAPE RND 88 |
+  | SEED | MODE 89, DIVISION 90, KEY PITCH 110, INPUT 111 |
+  | FLUTE | PRESSURE 14, EMBOUCHURE 15, NOISE 16, VELOCITY 17 |
+  | BORE | JET REFL 18, END REFL 19, DAMP 20, AT DEPTH 21 |
+  | BREATH | ATTACK 73, DECAY 75, SUSTAIN 70, RELEASE 72 |
+  | VIBRATO | RATE 76, DEPTH 77, DELAY 78 |
+  | ARP | MODE 102, RATE 103, OCTAVES 104, GATE 105, TEMPO 106 |
+  | Quality | 9 |
+  | Switches (≥ 64 on) | FREEZE 80, ARP 107, HOLD 108 |
+  | Standard | 1 mod wheel: + vibrato depth; 64 sustain: hold; 120 / 123: all notes off |
+
+  GLOBAL and MIDI settings have no CCs.
+- **Clock and transport:** in over USB and TRS (start / stop / continue / clock), out over USB with CLOCK OUT.
+- TRS MIDI IN on by default.
+
+## Accessibility
+
+- **FM-1 Screen Reader** (Charles Vestal's fm1-reader protocol, version 1): `sr.c` and `speak.c` as in Percolator and
+  Blue Vocoder: answers HELLO over USB-MIDI SysEx, silent until then; says pages with their values in full words,
+  footer messages once they settle ("grain pitch plus 7 semitones", "freeze on"), warnings whole, and the whole
+  screen on HELLO / WHERE in parts of at most 160 characters. The buffer strip is said as words (frozen or not, grains
+  alive, quality, buffer length).
+- **MIDItoSpeech** (IDM NYU synthaccess): `docs/synthaccess/Wavegrains.json` and its README: every CC the FM-1 sends,
+  each value in the screen's words, generated from the firmware's tables (`tools/gen_synthaccess.c`), kept current by
+  `tests/synthaccess_check.py`.
+
+## Open questions
+
+- The CC numbers above are a proposal (siblings' numbers where shared); to confirm before v1.0.
+- The grain count (16) and the voice count (8) at full load: measured in the emulator, then CPU on the unit; if too
+  heavy, fewer grains first, then fewer voices.
+- A manual SEED trigger (Beads' button): no button is free; KEYS mode covers it. Perhaps a key combination later.
+- Whether CC 2 (breath controller) should also set PRESSURE live.
+- The factory presets' sounds: tuned by ear once the engine runs.
+- Grains per voice (each flute voice with its own grain cloud): a later exploration, not v1.
+
+## Out of scope for v1
+
+- The effects after the grains (delay, reverb, ...: specified later; the FX page says SOON).
+- MPE; a step sequencer; per-voice grains; storing the buffer's audio; audio input (the FM-1 has none).
+
+## Milestones
+
+Each can be tested on the host and heard in the emulator.
+
+1. **Skeleton:** every control and page wired (values on screen, CCs in / out, SOON where not built), the buffer strip
+   drawn from a live recorder, one flute voice (the STK model, basic), the recorder and a plain dry/wet path, the
+   settings and preset records with defaults, `app_audio_stop`. Tests, screenshots, budgets.
+2. **The flute:** the full STK port, 8 voices, breath envelope, vibrato, velocity, aftertouch, bend, voice stealing;
+   compared against STK's own `Flute` compiled on the host (reference output in the tests).
+3. **The grains:** TIME / SIZE / PITCH / SHAPE / DENSITY, the randomization, stereo, FREEZE, the buffer strip's grain
+   markers; CPU measured.
+4. **Beads' rest:** FEEDBACK with its limiter, DRY/WET, the quality modes (HI, MID, LO-FI, TAPE), delay mode.
+5. **Time:** the clock, PLAY, MIDI clock in / out, the arpeggiator and hold, SEED KEYS / CLOCK.
+6. **Presets:** the 8 factory sounds, 32 user slots, the SAVE screen, program change, revert, INIT.
+7. **MIDI and accessibility:** every CC, the screen reader (`sr.c`, `speak.c`), the SynthAccess JSON and its check.
+8. **Release:** v1.0, the GitHub Pages site (`web/make_site.py`, `pages.yml`): the browser emulator and the web
+   installer with the released `.fwsc`, linked from the README.
+9. **Later:** the effects, as specified then.
+
+## Before the first install
+
+No milestone has run on an FM-1 before it is installed. The way back: `python3 tools/fm1_install.py --stock` (or the
+web installer's "Return to official V15"); if it does not start, the boot guard or OCT− + OCT+ held 5 s, and the
+FM-1-transporter as the last resort.
+
+## References
+
+The author's earlier FM-1 firmwares: `../bluevocoder`, `../looching2026`, `../percolator`, `../solinaesque`. Felucca
+(the platform) by Leo Kuroshita, Hügelton Instruments. STK by Perry R. Cook and Gary P. Scavone. Beads by Émilie
+Gillet (Mutable Instruments).
