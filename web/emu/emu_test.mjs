@@ -37,8 +37,9 @@ ok(p > 0.02 && p <= 0.5, `a key sounds (peak ${p.toFixed(3)})`);   // Wavegrains
                                                                        // 30 %: Beads' dry curve, the voices x 0.6)
 ok(leds()[14] === 1, "a key lights its LED");
 ex.web_keys(0);
-render(400);                                 // Wavegrains: the flute's tail (~0.25 s) and the recorder's echo (F1: TIME
-                                             // 0.44 s, no feedback) die out first (~1.2 s)
+render(1400);                                // Wavegrains: the flute's tail (~0.25 s), F1 PURE FLUTE's grain halo and its
+                                             // faint echo (316 ms, FEEDBACK 25 %, the delay's 16-bit memory) die out first
+                                             // (~4 s)
 ok(render(20) === 0 && leds()[14] === 0, "released: silent once the tail and the echo are over, LED dark");
 
 ex.web_buttons(1 << 10);                     // PLAY
@@ -54,7 +55,7 @@ ok(ex.web_screen_draws() > draws, "a knob turned redraws");
 ex.web_midi(0x90, 69, 100);
 ok(render(150) > 0.02, "MIDI note-on sounds");   // (a flute note takes ~0.2 s to speak)
 ex.web_midi(0x80, 69, 0);
-render(400);                                 // (the tail and the echo, as above)
+render(1400);                                // (the tail and the echo, as above)
 ok(render(20) === 0, "MIDI note-off: silent once the tail and the echo are over");
 
 const t0 = performance.now();

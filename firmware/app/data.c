@@ -3,15 +3,16 @@
 /* What is kept (docs/SPEC.md "What is stored"), in the store under APP_ID:
  *   slot 0  the settings: a version byte, the current preset, then prm[] in id order (only the settings, the
  *           parameters without PF_SOUND, are taken from it: the sound comes from the preset)
- *   slot 1  the user presets U01..U32: a version byte, the parameter count it was written with (nprm), then 32 entries
+ *   slot 1  the user presets U01..U16: a version byte, the parameter count it was written with (nprm), then 16 entries
  *           of {used, a 12-character name, prm[0..nprm)}; an older record (fewer parameters) leaves the newer ones at
  *           their defaults. Only the PF_SOUND parameters of an entry are used.
- * The factory presets F1..F8 are in flash: the defaults with a few values set. Every loaded value is checked (another
+ * The factory presets F1..F16 are in flash: the defaults with a few values set. Every loaded value is checked (another
  * firmware's data, a damaged copy, a future version's values). SAVE stores both records (a preset and the settings).
- * Presets are numbered 0..39: F1..F8 then U01..U32. */
+ * Presets are numbered 0..31: F1..F16 then U01..U16 (16 + 16 since 2026-12-07, the author's choice: until then 8 + 32;
+ * an older bank's first 16 slots are read). */
 #define DATA_VER 1u
-#define NFACT 8u
-#define NUSER 32u
+#define NFACT 16u
+#define NUSER 16u
 #define NPRESETS (NFACT + NUSER)
 #define NAME_N 12u
 #define ENTRY_N (1u + NAME_N + NPRM)
@@ -20,19 +21,51 @@
 typedef struct {
     const char *name;
     uint8_t n;
-    uint8_t set[10][2];          /* {id, value} over the defaults */
+    uint8_t set[20][2];          /* {id, value} over the defaults */
 } fact_t;
 
-static const fact_t FACT[NFACT] = {             /* (SIZE, DENSITY: Beads' curves; SIZE 100: the delay) */
-    {"BREATHY", 3, {{P_NOISE, 70}, {P_WET, 30}, {P_TIME, 20}}},
-    {"OVERBLOWN", 4, {{P_PRESS, 95}, {P_EMB, 40}, {P_WET, 25}, {P_JREFL, 60}}},
-    {"CLOUD", 7, {{P_DENS, 90}, {P_SIZE, 70}, {P_WET, 70}, {P_TRND, 50}, {P_FDBK, 30}, {P_STEREO, 80}, {P_SHAPE, 50}}},
-    {"FROZEN CHOIR", 5, {{P_WET, 85}, {P_SIZE, 72}, {P_DENS, 85}, {P_VDEPTH, 25}, {P_TRND, 30}}},
-    {"SHIMMER", 6, {{P_PITCH, 36}, {P_FDBK, 50}, {P_WET, 60}, {P_DENS, 85}, {P_STEREO, 90}, {P_SIZE, 65}}},
-    {"TAPE LOOP", 5, {{P_QUAL, 3}, {P_TIME, 60}, {P_FDBK, 40}, {P_WET, 55}, {P_SIZE, 100}}},
-    {"SCATTER", 6, {{P_SMODE, 1}, {P_TRND, 80}, {P_PRND, 40}, {P_WET, 60}, {P_DENS, 70}, {P_SRND, 40}}},
-    {"DELAY", 4, {{P_TIME, 25}, {P_FDBK, 45}, {P_WET, 40}, {P_SIZE, 100}}},
+/* the factory sounds (2026-12-07: all new, each showing something: the flute, the grains, the chord, the qualities,
+ * the seeds, the three effects). The knobs' units: SIZE 60 ~86 ms, 70 ~225 ms, 78 ~650 ms, 90 ~1.5 s, 100 the grains'
+ * delay (LOOP), below 34 backwards (6 ~600 ms); DENSITY below 48 regular (15: 25 Hz, 20: 14 Hz, 30: 4.7 Hz), above 52
+ * random (75: 4 Hz, 85: 12.7 Hz, 90: 23 Hz, 95: 37 Hz); PITCH 24 = 0; DELAY TIME 80 ~316 ms, 90 ~490 ms, 95 ~605 ms;
+ * PHASER RATE 25 ~0.17 Hz, 60 ~0.54 Hz, 85 ~1.1 Hz. The chords: P_CH0..6, bit (semitones + 24) */
+#define CH(b3, b4, b5, b6) {P_CHORD, 1}, {P_CH0 + 3, b3}, {P_CH0 + 4, b4}, {P_CH0 + 5, b5}, {P_CH0 + 6, b6}
+static const fact_t FACT[NFACT] = {
+    {"PURE FLUTE", 8, {{P_WET, 20}, {P_DENS, 75}, {P_SIZE, 65}, {P_TIME, 15}, {P_VDEPTH, 15}, {P_EMIX, 15},
+                       {P_ETIME, 80}, {P_EFB, 25}}},
+    {"BREATH CLOUD", 10, {{P_NOISE, 70}, {P_WET, 55}, {P_DENS, 88}, {P_SIZE, 70}, {P_TRND, 60}, {P_STEREO, 85},
+                          {P_EMIX, 20}, {P_EMODE, 1}, {P_ETIME, 85}, {P_EFB, 35}}},
+    {"OVERBLOWN", 9, {{P_PRESS, 95}, {P_EMB, 45}, {P_JREFL, 60}, {P_ATDEP, 80}, {P_WET, 30}, {P_DPOS, 1},
+                      {P_DDRIVE, 40}, {P_DSQUISH, 30}, {P_DOUT, 70}}},
+    {"FREEZE ME", 11, {{P_WET, 85}, {P_SIZE, 80}, {P_DENS, 85}, {P_TRND, 40}, {P_VDEPTH, 25}, {P_STEREO, 80},
+                       {P_PMODE, 1}, {P_PRATE, 25}, {P_PDEPTH, 80}, {P_EMIX, 15}, {P_ETIME, 90}}},
+    {"SHIMMER", 11, {{P_PITCH, 36}, {P_FDBK, 55}, {P_WET, 60}, {P_DENS, 88}, {P_STEREO, 95}, {P_SIZE, 72},
+                     {P_EMIX, 30}, {P_ETIME, 85}, {P_EFB, 45}, {P_ETONE, 80}, {P_EMODE, 1}}},
+    {"CHORD CLOUD", 14, {CH(8, 8, 34, 0), {P_PRND, 100}, {P_WET, 70}, {P_DENS, 90}, {P_SIZE, 70}, {P_STEREO, 80},
+                         {P_EMIX, 25}, {P_EMODE, 1}, {P_ESYNC, 6}, {P_EFB, 40}}},
+    {"MINOR SWARM", 14, {CH(72, 72, 0, 0), {P_PRND, 80}, {P_DENS, 15}, {P_SIZE, 65}, {P_WET, 65}, {P_QUAL, 1},
+                         {P_PMODE, 1}, {P_PRATE, 60}, {P_PFB, 40}, {P_STEREO, 70}}},
+    {"REVERSE", 9, {{P_SIZE, 6}, {P_DENS, 85}, {P_WET, 70}, {P_TIME, 40}, {P_FDBK, 30}, {P_STEREO, 75},
+                    {P_EMIX, 25}, {P_ETIME, 88}, {P_EFB, 40}}},
+    {"TAPE LOOP", 9, {{P_QUAL, 3}, {P_SIZE, 100}, {P_TIME, 50}, {P_FDBK, 40}, {P_WET, 55}, {P_NOISE, 50},
+                      {P_EMIX, 15}, {P_ETIME, 75}, {P_ETONE, 40}}},
+    {"LO-FI GRIT", 10, {{P_QUAL, 2}, {P_DPOS, 2}, {P_DDRIVE, 70}, {P_DSQUISH, 80}, {P_DTONE, 40}, {P_DOUT, 72},
+                        {P_DENS, 15}, {P_SIZE, 55}, {P_WET, 60}, {P_STEREO, 60}}},
+    {"UNIVIBE", 10, {{P_PMODE, 2}, {P_PDEPTH, 100}, {P_PRATE, 70}, {P_PFB, 60}, {P_PDIFF, 100}, {P_VDEPTH, 25},
+                     {P_WET, 30}, {P_EMIX, 25}, {P_ESYNC, 9}, {P_EFB, 30}}},
+    {"DUB ECHO", 10, {{P_EMIX, 45}, {P_EMODE, 1}, {P_ESYNC, 8}, {P_EFB, 70}, {P_ETONE, 30}, {P_WET, 25},
+                      {P_DPOS, 1}, {P_DDRIVE, 25}, {P_DSQUISH, 20}, {P_DOUT, 69}}},
+    {"CLOCK GRAINS", 13, {CH(8, 8, 2, 2), {P_PRND, 100}, {P_SMODE, 2}, {P_SDIV, 3}, {P_DENS, 50}, {P_SIZE, 55},
+                          {P_WET, 75}, {P_STEREO, 90}}},
+    {"KEY SEEDS", 9, {{P_SMODE, 1}, {P_KPITCH, 100}, {P_DENS, 30}, {P_SIZE, 65}, {P_WET, 75}, {P_STEREO, 90},
+                      {P_EMIX, 20}, {P_ETIME, 80}, {P_EFB, 30}}},
+    {"SCATTER", 12, {{P_TRND, 90}, {P_SRND, 70}, {P_PRND, 30}, {P_HRND, 60}, {P_DENS, 95}, {P_STEREO, 100},
+                     {P_WET, 75}, {P_FDBK, 25}, {P_PMODE, 1}, {P_PRATE, 85}, {P_PFB, 40}, {P_SIZE, 62}}},
+    {"DRONE WASH", 17, {{P_ATK, 70}, {P_REL, 70}, {P_SUS, 100}, {P_SIZE, 90}, {P_DENS, 80}, {P_WET, 85},
+                        {P_FDBK, 45}, {P_PITCH, 12}, {P_QUAL, 1}, {P_EMIX, 30}, {P_ETIME, 95}, {P_EFB, 60},
+                        {P_ETONE, 40}, {P_PMODE, 1}, {P_PRATE, 15}, {P_PDEPTH, 70}, {P_STEREO, 90}}},
 };
+#undef CH
 
 static struct {
     uint8_t bank[BANK_N];        /* slot 1 as stored (RAM copy) */
@@ -47,11 +80,14 @@ static int user_used(uint32_t u) { return u < NUSER && bank_entry(u)[0] == 1u; }
 static void preset_name(char *b, uint32_t p)     /* "F1 BREATHY", "U03 MY FLUTE", "U05 EMPTY" (at least 20 bytes) */
 {
     uint32_t k;
-    if (p < NFACT) {
-        b[0] = 'F';
-        b[1] = (char)('1' + p);
-        b[2] = ' ';
-        str_cpy(b + 3, FACT[p].name, NAME_N + 1u);
+    if (p < NFACT) {                             /* "F1 ..", "F16 .." */
+        uint32_t n = 0;
+        b[n++] = 'F';
+        if (p + 1u >= 10u)
+            b[n++] = (char)('0' + (p + 1u) / 10u);
+        b[n++] = (char)('0' + (p + 1u) % 10u);
+        b[n++] = ' ';
+        str_cpy(b + n, FACT[p].name, NAME_N + 1u);
         return;
     }
     p -= NFACT;

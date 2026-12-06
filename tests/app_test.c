@@ -296,18 +296,18 @@ static void controls(void)
     host_frame();
 
     hold(B_HOME, 600);
-    check("HOME held: revert to the preset (F1: TIME 20)", !sound_changed() && prm[P_TIME] == 20u);
+    check("HOME held: revert to the preset (F1 PURE FLUTE: TIME 15)", !sound_changed() && prm[P_TIME] == 15u);
     host_turn(EN_PRESET, 1);
     host_frame();
-    check("PRESETS: F2 OVERBLOWN loaded on the turn", dat.cur == 1u && prm[P_PRESS] == 95u && !sound_changed());
+    check("PRESETS: F2 BREATH CLOUD loaded on the turn", dat.cur == 1u && prm[P_NOISE] == 70u && !sound_changed());
     host_png("build/shots/preset_f2.png");
-    host_turn(EN_PRESET, 10);
+    host_turn(EN_PRESET, 15);                    /* F2 + 15: U01, empty */
     host_frame();
-    check("PRESETS onto an empty user slot: shown, not loaded", dat.cur == 11u && prm[P_PRESS] == 95u &&
-                                                                     strstr(ui.msg, "EMPTY") != 0);
+    check("PRESETS onto an empty user slot: shown, not loaded", dat.cur == 16u && prm[P_NOISE] == 70u &&
+                                                                     strstr(ui.msg, "U01 EMPTY") != 0);
     host_turn(EN_PRESET, -40);
     host_frame();
-    check("PRESETS back to F1", dat.cur == 0u && prm[P_NOISE] == 70u);
+    check("PRESETS back to F1", dat.cur == 0u && prm[P_WET] == 20u && prm[P_VDEPTH] == 15u);
 
     hold(B_SAVE, 600);
     check("SAVE held: INIT (NEW), the screen not opened", dat.is_new && !ui.save_on && prm[P_NOISE] == PRM[P_NOISE].def);
@@ -372,6 +372,11 @@ static void power_cycle(void)                    /* the app's RAM gone (and the 
     memset(rec_mem, rec.mu ? 0xFF : 0, sizeof rec_mem);
     memset(fl_bore, 0, sizeof fl_bore);
     memset(fl_jet, 0, sizeof fl_jet);
+    memset(&fx, 0, sizeof fx);                   /* (the effects' state and the delay's memory, as at power-up) */
+    memset(&ph, 0, sizeof ph);
+    ph_mode = 0;
+    memset(&dly, 0, sizeof dly);
+    memset(dly_buf, 0, sizeof dly_buf);
     fm1_in.notes = 0;
     while (midi_in_take(&pkt, 0))
         ;
@@ -384,9 +389,55 @@ static void power_cycle(void)                    /* the app's RAM gone (and the 
 static void stored(void)
 {
     uint32_t k;
+    char m[96];
     host_nor_erase();
     power_cycle();
-    check("a fresh unit: F1, defaults", dat.cur == 0u && prm[P_NOISE] == 70u && prm[P_VOICES] == 8u);
+    check("a fresh unit: F1, defaults", dat.cur == 0u && prm[P_WET] == 20u && prm[P_VOICES] == 8u);
+    {   /* the 16 factory sounds: every value in range, names "F1 PURE FLUTE" .. "F16 DRONE WASH" fitting the screen,
+         * each one plays (8 notes for 2 s): finite, not silent, not clipping hard; the chords where they belong */
+        uint32_t p, j, bad = 0, silent = 0, wild = 0, longest = 0;
+        char nm[24];
+        for (p = 0; p < NFACT; p++) {
+            for (j = 0; j < FACT[p].n; j++)
+                bad += FACT[p].set[j][0] >= NPRM || !prm_ok(FACT[p].set[j][0], FACT[p].set[j][1]);
+            preset_name(nm, p);
+            longest = strlen(nm) > longest ? (uint32_t)strlen(nm) : longest;
+        }
+        preset_name(nm, 9);
+        check("factory: every value in range, F10 named F10", bad == 0u && !strncmp(nm, "F10 ", 4) && longest <= 17u);
+        preset_name(nm, NFACT + 15u);
+        check("U16 is the last user slot", !strncmp(nm, "U16 ", 4) && NPRESETS == 32u);
+        for (p = 0; p < NFACT; p++) {
+            static const int notes[4] = {57, 60, 64, 69};
+            double e = 0, mx = 0;
+            uint32_t i;
+            preset_load(p);
+            for (i = 0; i < 4u; i++)
+                host_midi(0x90, notes[i], 100);
+            render(2u * FS);
+            for (i = 0; i < 2u * FS; i++) {
+                double v = fabs((double)buf[i]);
+                e += v;
+                mx = v > mx ? v : mx;
+                wild += !isfinite((double)buf[i]);
+            }
+            silent += e / (2.0 * FS) < 50.0;
+            wild += mx >= 32767.0 && p != 9u;    /* (LO-FI GRIT may touch the limiter) */
+            for (i = 0; i < 4u; i++)
+                host_midi(0x80, notes[i], 0);
+            render(FS);
+        }
+        snprintf(m, sizeof m, "factory: all 16 play, none silent (%u), none wild (%u)", silent, wild);
+        check(m, silent == 0u && wild == 0u);
+        preset_load(5);
+        check("F6 CHORD CLOUD: the chord 0 7 12 16", prm[P_CHORD] && chord_has(0) && chord_has(7) && chord_has(12) &&
+                                                     chord_has(16) && !chord_has(3));
+        preset_load(6);
+        check("F7 MINOR SWARM: the chord 0 3 7 10", chord_has(0) && chord_has(3) && chord_has(7) && chord_has(10));
+        preset_load(12);
+        check("F13 CLOCK GRAINS: the chord 0 7 12 19", chord_has(0) && chord_has(7) && chord_has(12) && chord_has(19));
+        preset_load(0);
+    }
     prm[P_TIME] = 77;
     prm[P_PRESS] = 66;
     prm[P_VOICES] = 5;                           /* a setting */
@@ -557,6 +608,7 @@ static void sound(void)
     char m[96];
     host_nor_erase();
     power_cycle();
+    sound_defaults();                            /* (the plain sound, INIT's: no effect, no echo) */
     prm[P_WET] = 0;                              /* the flute alone (the recorder's echo tested below) */
     render(1024);
     check("silence with nothing held", peak(buf, 1024) == 0);
@@ -1119,6 +1171,7 @@ static void quality(void)
     static const uint32_t LEN[4] = {98400u, 98400u, 196800u, 196800u};
     uint32_t q, k;
     char m[120];
+    sound_defaults();                            /* (the plain sound: no vibrato, no effect from the preset) */
     for (q = 0; q < 4u; q++) {                   /* each mode: its storage, the grains at the recorded pitch */
         double f;
         quiet();
@@ -1127,7 +1180,8 @@ static void quality(void)
         snprintf(m, sizeof m, "%s: %u entries at %.0f Hz, the buffer silent", NAME[q], rec.n, rec.fs);
         check(m, rec.mode == q && rec.n == LEN[q] && rec.fs == (q ? 22050.0f : 44100.0f) && rec_peek(1000) == 0 &&
                  rec_peek(rec.n - 1u) == 0);
-        record_a4(FS / 2u);
+        record_a4(FS);                           /* (1 s: TIME 10 % reads 447 ms back at MID, past the flute's attack,
+                                                  * which can start in the upper register for a moment) */
         rec.freeze = 1;
         prm[P_WET] = 100;
         prm[P_DENS] = 30;
@@ -1634,15 +1688,15 @@ static void reader(void)
     sr_heard(said, sizeof said, &fl);
     printf("  (on HELLO: \"%s\")\n", said);
     check("then the whole screen (SAYs of 160 at most): the page, its values, the preset, the recorder, the status",
-          strstr(said, "grains page.") && strstr(said, "density random 7.11 grains per second") &&
-          strstr(said, "preset factory 1 breathy") && strstr(said, "quality high, 2.2 seconds") &&
+          strstr(said, "grains page.") && strstr(said, "density random") && strstr(said, "grains per second") &&
+          strstr(said, "preset factory 1 pure flute") && strstr(said, "quality high, 2.2 seconds") &&
           strstr(said, "distortion off") && strstr(said, "0 of 8 voices") && !strstr(said, "  "));
     set_page(PG_FLUTE);
     frames(20);
     sr_heard(said, sizeof said, &fl);
     printf("  (a page: \"%s\")\n", said);
     check("a page: its name and values in full words",
-          !strcmp(said, "flute page. pressure 1.62, embouchure 0.37, noise 0.28, velocity 50 percent"));
+          !strcmp(said, "flute page. pressure 1.62, embouchure 0.37, noise 0.15, velocity 50 percent"));
     set_page(PG_GRAINS);
     frames(20);
     sr_heard(said, sizeof said, 0);
@@ -1692,7 +1746,7 @@ static void reader(void)
     sr_heard(said, sizeof said, 0);
     printf("  (SAVE: \"%s\")\n", said);
     check("SAVE: the screen said (the slot, the name, the knobs)",
-          strstr(said, "save preset. into user 1 empty, name breathy") && strstr(said, "knob 2: the letter"));
+          strstr(said, "save preset. into user 1 empty, name pure flute") && strstr(said, "knob 2: the letter"));
     host_turn(EN_PRESET, 2);
     frames(30);
     sr_heard(said, sizeof said, 0);

@@ -869,8 +869,14 @@ static void save_open(void)
         preset_name(b, dat.cur);
         for (k = 0; k < NAME_N; k++)
             ui.save_name[k] = ' ';
-        for (k = 0; k < NAME_N && b[3 + k]; k++)
-            ui.save_name[k] = dat.is_new ? ' ' : b[3 + k];
+        {
+            uint32_t o = 0;                      /* (after "F1 " or "F16 ") */
+            while (b[o] && b[o] != ' ')
+                o++;
+            o += b[o] == ' ';
+            for (k = 0; k < NAME_N && b[o + k]; k++)
+                ui.save_name[k] = dat.is_new ? ' ' : b[o + k];
+        }
     }
     ui.save_name[NAME_N] = 0;
 }
@@ -1141,7 +1147,7 @@ static void ui_frame(void)
         chord_capture();
     else
         ui.chord_keys = fm1_in.notes;            /* (keys held when the page opens are not a chord) */
-    if (pc) {                                    /* a program change (flute.c): 0..7 F1..F8, 8..39 U01..U32 */
+    if (pc) {                                    /* a program change (flute.c): 0..15 F1..F16, 16..31 U01..U16 */
         fl.pc_req = 0;
         preset_msg(pc - 1u, preset_load(pc - 1u) == 0);
     }

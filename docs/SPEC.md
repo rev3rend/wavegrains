@@ -19,7 +19,7 @@ series:
 
 The output is stereo, through three effects: a distortion (the author's gen~ patch) on the flute before the grains
 or on the output, then a phaser (the author's gen~ Phaser2), then a stereo delay that can ping-pong. It has an
-arpeggiator and hold, 8 factory presets and 32 user presets, a full MIDI implementation (a CC for every parameter, in
+arpeggiator and hold, 16 factory presets and 16 user presets, a full MIDI implementation (a CC for every parameter, in
 and out; program change; pitch bend; aftertouch; clock and transport), and accessibility in the manner of the
 author's other FM-1 firmwares: the FM-1 Screen Reader protocol and a SynthAccess MIDItoSpeech JSON sidecar. The
 project ends with a GitHub Pages site carrying the browser emulator and the web installer.
@@ -60,10 +60,10 @@ flute's octave); turns the chord on. The flute's keys are silent there (MIDI not
 | PLAY | press | Transport run / stop: MIDI Start / Stop and clock out (CLOCK OUT on); the arp and CLOCK seeding step on its ticks. While following an incoming clock: stops / continues them, sends nothing, LED blinks |
 | SAVE | tap | SAVE screen (below) |
 | SAVE | hold ≥ 0.5 s | INIT: a plain sound (as the defaults below), shown as NEW |
-| SAVE screen | PRESETS / KNOB 1..3 / SAVE | PRESETS: the user slot U01..U32. KNOB 1: the name's cursor, KNOB 2: its letter, KNOB 3: clear. SAVE stores; any other button cancels |
+| SAVE screen | PRESETS / KNOB 1..3 / SAVE | PRESETS: the user slot U01..U16. KNOB 1: the name's cursor, KNOB 2: its letter, KNOB 3: clear. SAVE stores; any other button cancels |
 | SELECT | turn | Next / previous page: GRAINS, GRAINS 2, RANDOM, SEED, CHORD, FLUTE, BORE, BREATH, VIBRATO, ARP, FX, GLOBAL, MIDI |
 | ALGORITHM | turn | Recorder quality: HI, MID, LO-FI, TAPE (below) |
-| PRESETS | turn | Browse presets F1..F8, U01..U32; loads on turn. With ARP held: the tempo 40..240 BPM |
+| PRESETS | turn | Browse presets F1..F16, U01..U16; loads on turn. With ARP held: the tempo 40..240 BPM |
 | KNOB 1..4 | turn | The four parameters of the page on screen |
 | MASTER pot | turn | Output level (read by the app, smoothed) |
 
@@ -356,12 +356,33 @@ model overblows anyway) and TAPE's wow line moved from the pool to RAM; the pool
 ## What is stored
 
 - **Settings record:** GLOBAL and MIDI pages, the last preset, the quality mode, a version byte.
-- **Presets:** every sound parameter (the flute, breath, vibrato, grains, random, seed, arp, quality) and a 12-char
-  name. 8 factory presets in flash (F1..F8, e.g. BREATHY, OVERBLOWN, CLOUD, FROZEN CHOIR, SHIMMER, TAPE LOOP,
-  SCATTER, DELAY), 32 user presets U01..U32 (~150 B each: several per 4 KB record, a version byte per record, damaged
-  or older values clamped to their ranges).
+- **Presets:** every sound parameter (the flute, breath, vibrato, grains, random, seed, chord, arp, quality, the
+  effects) and a 12-char name. 16 factory presets in flash, 16 user presets U01..U16 (~150 B each: several per 4 KB
+  record, a version byte per record, damaged or older values clamped to their ranges; until 2026-12-07 8 + 32, and an
+  older bank's first 16 user slots are read). The factory sounds, each showing something:
+
+  | # | Name | What it shows |
+  | --- | --- | --- |
+  | F1 | PURE FLUTE | the flute itself: a little vibrato, a light grain halo, a faint echo |
+  | F2 | BREATH CLOUD | breath noise, a soft random cloud spread wide, ping-pong echoes |
+  | F3 | OVERBLOWN | high pressure, a shorter jet, aftertouch, DISTORTION PRE (before the grains) |
+  | F4 | FREEZE ME | a thick slow-phased choir cloud, made to be frozen (REC) |
+  | F5 | SHIMMER | grains an octave up with feedback, wide, a long bright delay |
+  | F6 | CHORD CLOUD | the grain chord 0 7 12 16 as a cloud, ping-pong synced to 1/8 |
+  | F7 | MINOR SWARM | the chord 0 3 7 10 in regular 25 Hz grains, MID quality, the phaser |
+  | F8 | REVERSE | long backwards grains with feedback and echo |
+  | F9 | TAPE LOOP | TAPE quality, the grains' delay mode (LOOP) with feedback |
+  | F10 | LO-FI GRIT | LO-FI quality, DISTORTION POST, fast regular grains |
+  | F11 | UNIVIBE | the phaser's UNIVIBE mode, deep and diffused, a synced echo |
+  | F12 | DUB ECHO | a dark synced ping-pong with high feedback, a little drive |
+  | F13 | CLOCK GRAINS | grains seeded on the clock through the chord 0 7 12 19 |
+  | F14 | KEY SEEDS | each key seeds grains, transposed by the key |
+  | F15 | SCATTER | everything randomized, a fast phaser |
+  | F16 | DRONE WASH | slow breath, 1.5 s grains an octave down, feedback, a long dark delay |
+
+  FREEZE, the arpeggiator and hold are not part of a preset.
 - The buffer's audio is not stored.
-- SAVE stores the preset and the settings together (two records: slot 0 the settings, slot 1 the 32 user presets
+- SAVE stores the preset and the settings together (two records: slot 0 the settings, slot 1 the 16 user presets
   with the parameter count they were written with, so an older bank reads with the newer parameters at their
   defaults). An empty user slot is shown while browsing but not loaded.
 
@@ -371,7 +392,7 @@ model overblows anyway) and TAPE's wow line moved from the pool to RAM; the pool
   over USB and TRS on CHANNEL (OMNI: any) play the flute with their velocity. Not echoed.
 - **Pitch bend:** ± BEND RANGE on all voices.
 - **Aftertouch:** channel pressure on all sounding voices, poly pressure per note: + AT DEPTH × pressure.
-- **Program change:** 0..7 F1..F8, 8..39 U01..U32.
+- **Program change:** 0..15 F1..F16, 16..31 U01..U16.
 - **CCs, in and out** (a knob turned sends its CC with MIDI OUT on; a CC received sets the value, not sent back):
 
   | Page | CCs |
@@ -479,7 +500,7 @@ Each can be tested on the host and heard in the emulator.
    incoming clock, AUTO follows it and lets go 0.5 s after, EXTERNAL waits for it: 24 ticks step the 1/16 arp 4 times,
    MIDI Stop halts it), SEED CLOCK and SEED KEYS (milestone 3). Three mutations (the arp's tick table, the clock out,
    AUTO's timeout) each fail.
-6. **Presets:** the 8 factory sounds, 32 user slots, the SAVE screen, program change, revert, INIT.
+6. **Presets:** 16 factory sounds showing every part (the effects, the chord, the qualities, the seeds), 16 user slots, the SAVE screen, program change, revert, INIT. (2026-12-07: written, to be tuned by ear.)
 7. **MIDI and accessibility** (done on the host 2026-12-06): every CC (from milestone 1, checked), the screen reader
    (`sr.c`, `speak.c`, the `app_sysex` hook), the SynthAccess JSON and its check (above). Left: tried with fm1-reader
    and MIDItoSpeech on the computer.
