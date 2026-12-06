@@ -193,7 +193,6 @@ static void strip(void)
     host_frame();
     x2 = head_x();
     check("strip: frozen, the write head stays", rec.freeze && x2 == x1);
-    check("strip: frozen, the loop's window on SURF", count_colour(STRIP_Y, STRIP_Y + STRIP_BIG, T_SURF) > 100u);
     host_png("build/shots/frozen.png");
     tap(B_REC);
     check("REC again: FREEZE off", !rec.freeze);
@@ -273,7 +272,7 @@ static void controls(void)
                                                          ((got >> 16) & 0x7Fu) == 22u && ((got >> 24) & 0x7Fu) == prm_to_cc(P_TIME));
     check("a knob turned: the footer says it", msg_on() && strstr(ui.msg, "TIME") != 0);
     check("a knob turned: the preset marked changed", sound_changed());
-    host_turn(EN_K4, -60);
+    host_turn(EN_K4, -200);
     host_frame();
     check("KNOB 4 clamps at the range", prm[P_DENS] == 0u);
     host_turn(EN_ALGO, 1);
@@ -659,77 +658,243 @@ static void sound(void)
     quiet();
 }
 
-/* the recorder: the delay at TIME, FREEZE looping, FEEDBACK repeating, DRY/WET */
+static uint32_t grains_in(uint32_t frames_n)     /* grains started while rendering this long */
+{
+    uint32_t g0 = rec.grains;
+    render(frames_n);
+    return rec.grains - g0;
+}
+
+static void record_a4(uint32_t frames_n)         /* A4 into the buffer, then silence from the flute */
+{
+    host_midi(0x90, 69, 100);
+    render(frames_n);
+    host_midi(0x80, 69, 0);
+}
+
+/* the grains (rec.c, after Beads): density, pitch, reverse, stereo, the seeds, freeze, feedback; the delay mode */
 static void recorder(void)
 {
-    uint32_t d, i, first = 0;
+    uint32_t d, i, first = 0, n;
+    char m[96];
     prm[P_WET] = 100;                            /* the wet side only */
     prm[P_FDBK] = 0;
+    prm[P_SMODE] = 0;
+    prm[P_TIME] = 20;
+    prm[P_SIZE] = 60;
+    prm[P_DENS] = 50;                            /* the centre: no grains */
+    quiet();
+    n = grains_in(FS);
+    check("DENSITY at the centre: no grains, the wet side silent", n == 0u && peak(buf, FS) == 0);
+
+    prm[P_DENS] = 20;                            /* regular: 130.8 Hz x 2^(-3.2) = 14.1 grains a second */
+    n = grains_in(2u * FS);
+    snprintf(m, sizeof m, "DENSITY 20 (regular): 14.1 grains a second (%u in 2 s)", n);
+    check(m, n >= 27u && n <= 29u);
+    prm[P_DENS] = 80;                            /* random: 65.4 Hz x 2^(-3.2) = 7.1 a second on average */
+    n = grains_in(2u * FS);
+    n += grains_in(2u * FS);
+    snprintf(m, sizeof m, "DENSITY 80 (random): ~7 grains a second (%u in 4 s)", n);
+    check(m, n >= 14u && n <= 50u);
+    prm[P_DENS] = 0;                             /* the fastest: 130 a second, long grains: never more than NG */
+    prm[P_SIZE] = 90;
+    render(FS / 2u);
+    snprintf(m, sizeof m, "DENSITY 0, long grains: at most %u at once (%u)", NG, rec.active);
+    check(m, rec.active <= NG && rec.active >= NG - 2u);
+
+    quiet();                                     /* a note recorded, then the grains read it back after it ended */
+    prm[P_DENS] = 20;
+    prm[P_SIZE] = 60;
+    prm[P_TIME] = 10;                            /* ~0.22 s behind the write head */
+    record_a4(FS / 2u);
+    render(FS / 4u);
+    snprintf(m, sizeof m, "grains: the recorded note comes back after it ended (peak %d)", peak(buf, FS / 4u));
+    check(m, peak(buf, FS / 4u) > 1000 && fl.sounding == 0u);
+    host_frame();
+    {   /* the strip: a mark where each grain reads (ACCENT at the top, away from the write head) */
+        uint32_t x, marks = 0;
+        int32_t hx = head_x();
+        for (x = 0; x < 240u; x++)
+            marks += host_fb[(STRIP_Y + 2u) * 240u + x] == T_ACCENT && (int32_t)x != hx;
+        snprintf(m, sizeof m, "strip: the grains marked where they read (%u columns, %u grains)", marks, rec.active);
+        check(m, marks > 0u && rec.active > 0u);
+        host_png("build/shots/grains.png");
+    }
+
+    quiet();                                     /* PITCH +12: a frozen A4 read an octave up, one grain at a time */
+    record_a4(FS);
+    rec.freeze = 1;
+    prm[P_DENS] = 30;                            /* regular, ~4.7 a second */
+    prm[P_SIZE] = 85;                            /* ~0.8 s grains */
+    prm[P_TIME] = 30;
+    prm[P_SHAPE] = 0;                            /* square: a steady level inside the grain */
+    prm[P_PITCH] = 36;
+    render(FS);
+    {
+        double f = pitch(FR(FS / 2u), FS / 2u);
+        snprintf(m, sizeof m, "PITCH +12: the grains an octave up (%.1f Hz, A5 880)", f);
+        check(m, fabs(1200.0 * log2(f / 880.0)) < 30.0);
+        prm[P_PITCH] = 24;
+        render(FS);
+        f = pitch(FR(FS / 2u), FS / 2u);
+        snprintf(m, sizeof m, "PITCH 0: at the recorded pitch (%.1f Hz, A4 440)", f);
+        check(m, fabs(1200.0 * log2(f / 440.0)) < 30.0);
+    }
+    prm[P_SIZE] = 20;                            /* the lower third: backwards (after the forward ones are over; dense
+                                                  * enough that some sound at any moment: ~74 ms grains, 43 a second) */
+    prm[P_DENS] = 10;
+    render(FS);
+    {
+        uint32_t k, back = 0, fwd = 0;
+        for (k = 0; k < NG; k++)
+            if (!grain_done(&rec.g[k]))
+                back += rec.g[k].speed < 0, fwd += rec.g[k].speed > 0;
+        check("SIZE in its lower third: the grains play backwards", back > 0u && fwd == 0u);
+    }
+    prm[P_SIZE] = 60;
+    prm[P_STEREO] = 0;                           /* STEREO 0: every grain in the middle; 100: spread */
+    render(FS / 2u);                             /* (the grains started before are over) */
+    render(FS);
+    {
+        uint32_t k, same = 1;
+        for (k = 0; k < FS; k++)
+            same &= abs(buf[2u * k] - buf[2u * k + 1u]) <= 1;
+        check("STEREO 0: left = right", same);
+        prm[P_STEREO] = 100;
+        prm[P_DENS] = 10;
+        render(FS);
+        same = 0;
+        for (k = 0; k < FS; k++)
+            same += abs(buf[2u * k] - buf[2u * k + 1u]) > 200;
+        check("STEREO 100: the grains spread across left and right", same > FS / 10u);
+    }
+    {
+        uint32_t w0 = rec.w;
+        render(FS / 4u);
+        check("FREEZE with grains: nothing written, the grains go on", rec.w == w0 && rec.active > 0u &&
+                                                                         peak(buf, FS / 4u) > 1000);
+    }
+    rec.freeze = 0;
+    prm[P_SHAPE] = 50;
+    prm[P_STEREO] = 50;
+
+    quiet();                                     /* SEED KEYS: a note-on seeds; the density only while held */
+    prm[P_SMODE] = 1;
+    prm[P_DENS] = 50;                            /* (no density grains: only the seeds) */
+    prm[P_KPITCH] = 100;
+    n = rec.grains;
+    host_midi(0x90, 72, 100);                    /* C5: a seeded grain an octave up (KEY PITCH 100 %) */
+    render(CTL);
+    {
+        uint32_t k, oct = 0;
+        for (k = 0; k < NG; k++)
+            oct |= !grain_done(&rec.g[k]) && abs(rec.g[k].speed - 2048) < 4;
+        check("SEED KEYS: a note-on seeds a grain, transposed by KEY PITCH (C5: x2)", rec.grains == n + 1u && oct);
+    }
+    prm[P_DENS] = 20;
+    n = grains_in(FS / 2u);
+    check("SEED KEYS: the density runs while the note is held", n >= 5u);
+    host_midi(0x80, 72, 0);
+    n = grains_in(FS / 2u);
+    check("SEED KEYS: and stops when it is let go", n == 0u);
+    prm[P_SMODE] = 2;                            /* CLOCK: 1/16 at 120 BPM, the density at the centre */
+    prm[P_DENS] = 50;
+    prm[P_SDIV] = 2;
+    prm[P_TEMPO] = 120;
+    n = grains_in(FS);
+    snprintf(m, sizeof m, "SEED CLOCK: a grain every 1/16 at 120 BPM (%u a second)", n);
+    check(m, n >= 7u && n <= 9u);
+    prm[P_SMODE] = 0;
+    prm[P_KPITCH] = 0;
+
+    quiet();                                     /* FEEDBACK 100 with dense grains: rings, bounded by the limiter */
+    prm[P_FDBK] = 100;
+    prm[P_DENS] = 10;
+    record_a4(FS / 2u);
+    render(2u * FS);
+    {
+        uint32_t k, finite = 1;
+        for (k = 0; k < 4u * FS; k++)
+            finite &= abs(buf[k]) <= 32767;
+        check("FEEDBACK 100: it rings, bounded (no clip, no NaN)", peak(buf, 2u * FS) < 32767 && finite &&
+                                                                     peak(FR(FS), FS) > 500);
+        /* the input limiter, driven hard (INPUT 100, a loud chord, dense long grains): the buffer holds the
+         * ringing, hardly clipped (measured: 33 samples of 98 400; without the limiter 92 016) */
+        prm[P_INPUT] = 100;
+        prm[P_DENS] = 0;
+        prm[P_SIZE] = 90;
+        host_midi(0x90, 60, 127);
+        host_midi(0x90, 64, 127);
+        host_midi(0x90, 67, 127);
+        host_midi(0x90, 72, 127);
+        render(2u * FS);
+        render(FS);
+        for (k = 0, finite = 0; k < REC_N; k++)
+            finite += rec_buf[k] >= 32700 || rec_buf[k] <= -32700;
+        snprintf(m, sizeof m, "FEEDBACK 100 driven hard: the input limiter keeps the buffer from clipping (%u)", finite);
+        check(m, finite < REC_N / 100u);
+        prm[P_INPUT] = PRM[P_INPUT].def;
+        prm[P_SIZE] = 60;
+    }
+    prm[P_FDBK] = 0;
+
+    /* the delay mode: SIZE fully clockwise, entered over 1.5 s (Beads' transition) */
+    quiet();
+    prm[P_SIZE] = 100;
     prm[P_TIME] = 20;
     d = REC_MIN_D + 20u * (REC_N - 2u * REC_MIN_D) / 100u;   /* 19 680 samples */
-    quiet();
-    host_midi(0x90, 69, 100);
-    render(4096);
-    host_midi(0x80, 69, 0);
+    render(2u * FS);
+    check("SIZE fully clockwise: the delay mode, no grains", rec.delay_mode && rec.active == 0u);
+    record_a4(4096);
     render(FS);
     for (i = 0; i < FS; i++)
         if (abs(buf[2u * i]) > 200) {
             first = i;
             break;
         }
-    {
-        char m[80];
-        snprintf(m, sizeof m, "WET 100: the note comes back TIME later (%u, expected ~%u)", first + 4096u, d);
-        check(m, first + 4096u >= d && first + 4096u < d + 2000u);
-    }
-    check("WET 100: nothing dry before it", peak(buf, first ? first - 1u : 1u) <= 200);
+    snprintf(m, sizeof m, "delay: the note comes back TIME later (%u, expected ~%u)", first + 4096u, d);
+    check(m, first + 4096u >= d && first + 4096u < d + 2000u);
+    check("delay: nothing dry before it", peak(buf, first ? first - 1u : 1u) <= 200);
     render(FS);
-    check("FEEDBACK 0: one echo, then silence", peak(FR(FS / 2u), FS / 2u) == 0);
-
-    prm[P_FDBK] = 60;                            /* repeats */
+    check("delay, FEEDBACK 0: one echo, then silence", peak(FR(FS / 2u), FS / 2u) == 0);
+    prm[P_FDBK] = 60;
     quiet();
-    host_midi(0x90, 69, 100);
-    render(4096);
-    host_midi(0x80, 69, 0);
+    record_a4(4096);
     render(2u * d + 4096u);
-    check("FEEDBACK 60: a second repeat at 2 x TIME", peak(FR(2u * d - 4096u), 4096) > 300);
-    prm[P_FDBK] = 100;
-    render(FS * 2u);
-    check("FEEDBACK 100: bounded by the limiter", peak(buf, FS * 2u) < 32767);
+    check("delay, FEEDBACK 60: a second repeat at 2 x TIME", peak(FR(2u * d - 4096u), 4096) > 300);
     prm[P_FDBK] = 0;
-
-    quiet();                                     /* FREEZE: a note recorded, frozen, loops after the flute stops */
-    prm[P_TIME] = 0;
-    prm[P_SIZE] = 50;                            /* ~107 ms */
-    host_midi(0x90, 69, 100);
-    render(FS / 2u);
+    quiet();
+    record_a4(FS / 2u);
     rec.freeze = 1;
-    host_midi(0x80, 69, 0);
     render(FS);
-    check("FREEZE: the frozen buffer goes on looping after the release", peak(FR(FS / 2u), FS / 2u) > 2000);
-    check("FREEZE: the write head stays", rec.w_pub == rec.w);
-    {
-        uint32_t w0 = rec.w;
-        render(FS / 4u);
-        check("FREEZE: nothing written", rec.w == w0);
-    }
+    check("delay, FREEZE: the loop of TIME's length goes on after the release", peak(FR(FS / 2u), FS / 2u) > 2000 &&
+                                                                                 rec.win_pub == d);
+    host_frame();
+    check("strip: the frozen loop's window on SURF", count_colour(STRIP_Y, STRIP_Y + STRIP_BIG, T_SURF) > 100u);
+    host_png("build/shots/delay_frozen.png");
     rec.freeze = 0;
-    render(FS);
+    prm[P_SIZE] = 60;
+    render(2u * FS);
+    check("SIZE back: the grains again", !rec.delay_mode);
     quiet();
 
-    prm[P_WET] = 50;                             /* DRY/WET at the middle: both, equal power (the echo later) */
-    prm[P_TIME] = 50;
+    prm[P_WET] = 50;                             /* DRY/WET: Beads' curves (0: the dry at 0.75; 100: the wet) */
+    prm[P_DENS] = 50;
     host_midi(0x90, 69, 100);
     render(FS / 4u);
     {
-        int32_t half = peak(FR(FS / 8u), FS / 8u);
+        int32_t mid = peak(FR(FS / 8u), FS / 8u), full;
         quiet();
         prm[P_WET] = 0;
         host_midi(0x90, 69, 100);
         render(FS / 4u);
-        check("DRY/WET 50: the dry side at ~0.71 (equal power)",
-              half > 0 && fabs((double)half / peak(FR(FS / 8u), FS / 8u) - 0.7071) < 0.08);
+        full = peak(FR(FS / 8u), FS / 8u);
+        snprintf(m, sizeof m, "DRY/WET 50 (no grains): the dry at (1 - 0.25) x 0.75 / 0.75 = 0.75 (%.3f)",
+                 full ? (double)mid / full : 0.0);
+        check(m, full > 0 && fabs((double)mid / full - 0.75) < 0.05);
     }
+    prm[P_DENS] = PRM[P_DENS].def;
+    prm[P_SIZE] = PRM[P_SIZE].def;
     quiet();
 }
 

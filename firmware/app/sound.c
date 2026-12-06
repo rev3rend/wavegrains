@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 R. Luke DuBois */
 /* The audio ISR's part (docs/SPEC.md "Sound"): MIDI in (flute.c fl_midi), the transport and clocks (seq.c), the
- * flute's 8 voices (x VOLUME) into the recorder and the dry path, the recorder's read side (rec.c) as the wet path,
- * DRY/WET (equal power), a soft clip, the MASTER pot. The output is mono on both sides until the grains' STEREO
- * (milestone 3). */
+ * flute's 8 voices (x VOLUME) into the recorder and the dry path, the grains (rec.c: stereo) as the wet path, DRY/WET
+ * with Beads' curves (dry (1 - m)(1 + m) x 0.75, wet m (2 - m) x 1.5: the grains' 1 / sqrt(n) levels made up), a soft
+ * clip, the MASTER pot. */
 #define IABS(x) ((x) < 0 ? -(x) : (x))
 
 static struct {
-    float dry[CTL], wet[CTL];
+    float dry[CTL], wl[CTL], wr[CTL];
     int32_t pk_acc;
     volatile int32_t pk_pub;     /* the output's peak since the last take (the main loop asks with pk_req) */
     volatile uint8_t pk_req;
@@ -28,23 +28,32 @@ static FM1_FPU float snd_soft(float z)           /* a soft clip: straight to 0.5
     return z < 0.0f ? -y : y;
 }
 
-/* the flute, the recorder, the mix: n frames of Q15 (mono) into q[] */
+static int snd_gate(void)                        /* a note is held (SEED KEYS' density gate): keys, MIDI, hold */
+{
+    uint32_t w, any = 0;
+    for (w = 0; w < 4u; w++)
+        any |= fl.keyset[w] | fl.midiset[w] | arp.latched[w];
+    return any != 0u;
+}
+
+/* the flute, the grains, the mix: n stereo frames of Q15 into q[] (q[2i] left) */
 static FM1_FPU __attribute__((noinline)) void snd_mix(int32_t *q, uint32_t n)
 {
     uint32_t i;
-    float m = 0.01f * (float)prm[P_WET], gd, gw;
+    float m = 0.01f * (float)prm[P_WET], gd = (1.0f - m) * (1.0f + m) * 0.75f, gw = m * (2.0f - m) * 1.5f;
     fl_block(snd.dry, n);
-    rec_block(snd.dry, snd.wet, n);
-    gd = fl_sin1(0.25f * (1.0f - m) + 1e-6f);    /* equal power: cos / sin of the mix x 90 degrees */
-    gw = fl_sin1(0.25f * m);
-    for (i = 0; i < n; i++)
-        q[i] = (int32_t)(snd_soft(gd * snd.dry[i] + gw * snd.wet[i]) * 32767.0f);
+    rec_block(snd.dry, snd.wl, snd.wr, n, snd_gate());
+    for (i = 0; i < n; i++) {
+        float d = gd * snd.dry[i];
+        q[2u * i] = (int32_t)(snd_soft(d + gw * snd.wl[i]) * 32767.0f);
+        q[2u * i + 1u] = (int32_t)(snd_soft(d + gw * snd.wr[i]) * 32767.0f);
+    }
 }
 
 static void snd_block(int32_t *out, uint32_t n)
 {
     uint32_t pkt, i;
-    int32_t q[CTL], master = snd.master_q8, pk = snd.pk_acc;
+    int32_t q[2u * CTL], master = snd.master_q8, pk = snd.pk_acc;
     while (midi_in_take(&pkt, 0))
         fl_midi(pkt);
     if (snd.pk_req) {
@@ -58,10 +67,9 @@ static void snd_block(int32_t *out, uint32_t n)
     }
     seq_clock(n);
     snd_mix(q, n);
-    for (i = 0; i < n; i++) {
+    for (i = 0; i < 2u * n; i++) {
         int32_t s = snd.stopped ? 0 : sat16(q[i] * master >> 8);
-        out[2u * i] = s;
-        out[2u * i + 1u] = s;
+        out[i] = s;
         pk = IABS(s) > pk ? IABS(s) : pk;
     }
     snd.pk_acc = pk;

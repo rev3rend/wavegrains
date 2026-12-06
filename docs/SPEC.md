@@ -14,7 +14,7 @@ series:
 2. **The grains:** the 8 voices are mixed and recorded continuously into a buffer, as with the audio input of Mutable
    Instruments' Beads. Grains read from that buffer with Beads' controls: TIME, SIZE, PITCH, SHAPE, DENSITY, their
    randomization, FEEDBACK, DRY/WET and stereo spread. FREEZE stops the recording. Four quality modes trade
-   fidelity for buffer length. At DENSITY's centre with no triggers it becomes a delay / looper. Grains can also be
+   fidelity for buffer length. With SIZE fully clockwise it becomes a delay / looper. Grains can also be
    seeded by the keys or by the clock.
 
 The output is stereo. The effects after the grains will be specified later (out of v1's first milestones). It has an
@@ -104,7 +104,7 @@ screen, redrawn only on change; the buffer strip by columns).
 ### The other pages
 
 The page bar, a small buffer strip (28 px) so the recorder stays visible, the four values as labelled bars with their
-units ("EMBOUCHURE 0.31", "ATTACK 120 MS", "DIVISION 1/16T"; centred bars for PITCH, DENSITY, TUNE), the status and
+units ("EMBOUCHURE 0.37", "ATTACK 120 MS", "DIVISION 1/16T"; centred bars for PITCH, DENSITY, TUNE), the status and
 load rows. FX shows `EFFECTS: SOON`.
 
 ### SAVE
@@ -196,27 +196,44 @@ Parameters (knob 0..1 mapped onto the range; defaults are STK's where it has the
   | TAPE | as LO-FI, with wow & flutter and saturation | ~6 s | Beads' cassette mode |
 
   Changing the mode clears the buffer (with a short fade).
-- **Grains:** up to 16 at once (measured; more if the budget allows), each reading the buffer with its own position,
-  size, pitch (resampling, linear interpolation), envelope and pan.
-  - TIME: how far back from the write head a grain starts (0..the whole buffer); TIME RND randomizes it.
-  - SIZE: 10 ms..~1.08 s (exponential); SIZE RND randomizes it. (Reversed grains: an open question.)
-  - PITCH: −24..+24 semitones (detents on semitones); PITCH RND randomizes it.
-  - SHAPE: the grain envelope, from a sharp rectangle via a smooth bell to a reversed ramp (Beads' range); SHAPE RND.
-  - DENSITY: centre = no free-running grains; clockwise more grains at a regular rate, counter-clockwise more at
-    random (Poisson) times, as in Beads.
-  - STEREO: grain pan spread 0..1 (random pan per grain).
-- **Delay mode:** DENSITY at its centre and no seeds: the output reads the buffer as a delay / looper — TIME is the
-  delay, SIZE the loop window (as Beads at density 12 o'clock).
-- **FEEDBACK:** the grains' output back into the recorder, 0..1, through a soft limiter (Beads' behaviour: it
-  self-oscillates gracefully, never blows up).
-- **DRY/WET:** the flute against the grains, equal power.
-- Output: stereo, soft-clipped, × MASTER.
+- **Grains** (milestone 3, 2026-12-05: ported from Beads' source, MIT; `firmware/app/rec.c`): up to 16 at once,
+  each a read head with its own position, speed, envelope and pan; Hermite interpolation; level 1 / √(grains + 1);
+  faded within 256 samples of the write head and stopped where it would cross it (Beads' STOP policy). A new grain
+  takes the one with the least left, and the next few are faded quickly (5 ms, the gap between grains, 100 ms:
+  Beads' scheduler), so stealing does not break the texture. The knobs, each randomized per grain by the RANDOM page
+  (Beads' attenuverters with nothing patched: a uniform random value blended in by the amount):
+  - TIME: how far behind the write head a grain starts (0..the whole buffer).
+  - SIZE: Beads' curve: the lower third plays grains **backwards** (long at 0, shortest at a third), then forwards
+    from ~8 ms to ~4 s (clamped by the buffer); fully clockwise (100) is the **delay mode** (below). The screen shows
+    "REV 120 MS", "95 MS", "DELAY".
+  - PITCH: −24..+24 semitones (PITCH RND: ± 24 × the amount).
+  - SHAPE: Beads' grain envelope: square, decay, bell, reverse ramp (attack / sustain / release with smoothness).
+  - DENSITY: Beads' trigger generator: **counter-clockwise from the centre regular** grains (0.6 Hz near the centre,
+    130 Hz fully left), **clockwise random** ones (Poisson-like, up to 65 Hz), none in the middle (48..52). The screen
+    shows "REG 14.2" / "RND 7.11" (grains a second).
+  - STEREO: each grain's random pan, its spread × the grains sounding (Beads' pan spread, scaled by the knob; 0: all
+    in the middle).
+- **Delay mode** (SIZE fully clockwise, entered and left over 1.5 s with Beads' hysteresis and wet fade): the
+  buffer TIME behind the write head (32 samples .. the buffer); frozen, a loop of TIME's length. (Beads' delay mode
+  is a multi-tap delay tied to DENSITY and its clock; the FM-1's is a single tap for now.)
+- **FEEDBACK:** Beads' 16-bit path: the wet output, DC-blocked (40 Hz) and smoothed, back into the input at
+  FEEDBACK² × 3 (grains) or × 1.5 (delay), then Beads' input limiter (peaks above 0.95 held down): it rings and
+  self-oscillates, the buffer hardly clips (tested driven hard: 61 samples of 98 400; without the limiter 84 000).
+  One block late (32 samples; grains never read that close to the write head).
+- **DRY/WET** (GRAINS 2, KNOB 3; CC 28): the raw flute against the grains, Beads' curves: dry (1 − m)(1 + m) × 0.75,
+  wet m (2 − m) × 1.5 (the grains' 1 / √n levels made up).
+- Output: stereo (the flute in the middle, the grains panned), soft-clipped, × MASTER.
+- **Tested** (`tests/app_test.c`): no grains at the centre; 14.1 grains a second at DENSITY 20, ~7 at 80; never
+  more than 16; a recorded note read back after it ended; PITCH +12 an octave up (879.7 Hz from A4); backwards in
+  SIZE's lower third; STEREO 0 left = right, 100 spread; FREEZE keeps the grains; the seeds; FEEDBACK bounded; the
+  delay mode. Seven mutations of rec.c (PITCH, reverse, DENSITY's sides, the pan, the KEYS gate, KEY PITCH, the
+  limiter) each fail it.
 
 ### Seeding (SEED page)
 
-- MODE FREE: DENSITY only. KEYS: each note-on (keys, MIDI, the arp) also seeds a grain. CLOCK: a grain every
-  DIVISION of the tempo (the internal or MIDI clock): 1/4, 1/8, 1/16, 1/32, with dotted and triplet values. DENSITY
-  keeps adding its own grains in every mode.
+- MODE FREE: DENSITY only, always running. KEYS: each note-on (keys, MIDI, the arp) seeds a grain, and DENSITY runs
+  only while a note is held (hold and the sustain pedal count): Beads' gate input. CLOCK: a grain every DIVISION of
+  the tempo (the internal or MIDI clock): 1/4, 1/8, 1/16, 1/32, with dotted and triplet values; DENSITY runs too.
 - KEY PITCH (KEYS mode): 0 = grains at PITCH; 1 = a seeded grain is transposed by its note relative to C4.
 
 ## Timing and sequencing
@@ -283,7 +300,6 @@ Parameters (knob 0..1 mapped onto the range; defaults are STK's where it has the
 ## Open questions
 
 - The CC numbers above are a proposal (siblings' numbers where shared); to confirm before v1.0.
-- Reversed grains (Beads plays grains backwards on part of its SIZE range?): to decide in milestone 3.
 - The level (above): to confirm by ear on the unit, through the speaker and headphones.
 - The `fl_` prefix of flute.c shares its first letters with the platform's flash driver (`fl_write`, `fl_far`): no
   clash, but a rename (`flu_`) would read better.
@@ -316,8 +332,9 @@ Each can be tested on the host and heard in the emulator.
    FM-1 (over Blue Vocoder) started cleanly; an eight-note chord peaks at **CPU 30 %** (the whole audio ISR: eight
    voices, the recorder, the screen's scan), so ~70 % is left for the grains and the effects; "sounds really good"
    (the author).
-3. **The grains:** TIME / SIZE / PITCH / SHAPE / DENSITY, the randomization, stereo, FREEZE, the buffer strip's grain
-   markers; CPU measured.
+3. **The grains** (host part done 2026-12-05): Beads' engine ported (above), the randomization, stereo, FREEZE with
+   grains, the seeds sounding, the delay mode at SIZE fully clockwise, the strip's grain marks and the grain count.
+   Left: CPU measured on the unit with 16 grains and 8 voices.
 4. **Beads' rest:** FEEDBACK with its limiter, DRY/WET, the quality modes (HI, MID, LO-FI, TAPE), delay mode.
 5. **Time:** the clock, PLAY, MIDI clock in / out, the arpeggiator and hold, SEED KEYS / CLOCK.
 6. **Presets:** the 8 factory sounds, 32 user slots, the SAVE screen, program change, revert, INIT.

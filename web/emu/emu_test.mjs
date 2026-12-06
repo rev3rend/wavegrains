@@ -33,7 +33,8 @@ ok(render(50) === 0, "silent with nothing held");
 
 ex.web_keys(1);
 const p = render(100);
-ok(p > 0.05 && p <= 0.5, `a key sounds (peak ${p.toFixed(3)})`);
+ok(p > 0.02 && p <= 0.5, `a key sounds (peak ${p.toFixed(3)})`);   // Wavegrains: one flute voice at F1's mix (DRY/WET
+                                                                       // 30 %: Beads' dry curve, the voices x 0.6)
 ok(leds()[14] === 1, "a key lights its LED");
 ex.web_keys(0);
 render(400);                                 // Wavegrains: the flute's tail (~0.25 s) and the recorder's echo (F1: TIME
@@ -51,7 +52,7 @@ render(20);
 ok(ex.web_screen_draws() > draws, "a knob turned redraws");
 
 ex.web_midi(0x90, 69, 100);
-ok(render(50) > 0.05, "MIDI note-on sounds");
+ok(render(150) > 0.02, "MIDI note-on sounds");   // (a flute note takes ~0.2 s to speak)
 ex.web_midi(0x80, 69, 0);
 render(400);                                 // (the tail and the echo, as above)
 ok(render(20) === 0, "MIDI note-off: silent once the tail and the echo are over");

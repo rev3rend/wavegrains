@@ -61,6 +61,7 @@ static struct {
     /* the strip */
     uint8_t col_pk[REC_COLS];    /* each column's peak, 0..255 (a 48 dB scale) */
     uint8_t drawn_pk[REC_COLS];
+    uint8_t gmark[REC_COLS], drawn_gm[REC_COLS];   /* the columns where a grain reads, as computed and as drawn */
     uint32_t last_w;             /* the write head when the columns were last brought up to date */
     uint8_t cols_ok;
     int16_t d_head, d_read, d_w0, d_w1;   /* the columns drawn: write head, read head, frozen window (-1: none) */
@@ -127,11 +128,28 @@ static void msg(const char *s, int warn)
 
 static int msg_on(void) { return ui.msg[0] && (int32_t)(ui.msg_until - fm1_ms) > 0; }
 
-/* not audible yet (docs/SPEC.md "Milestones" 3..5): drawn in DIM */
-static int prm_soon(uint32_t id)
+/* not audible yet (docs/SPEC.md "Milestones": the quality modes, milestone 4): drawn in DIM */
+static int prm_soon(uint32_t id) { return id == P_QUAL && prm[P_QUAL] != 0u; }
+
+static uint32_t exp2_neg(uint32_t y100, uint32_t base)   /* base x 2^(-y100 / 100) (integers) */
 {
-    return id == P_PITCH || id == P_DENS || id == P_SHAPE || id == P_STEREO || id == P_TRND || id == P_SRND ||
-           id == P_PRND || id == P_HRND || id == P_KPITCH || (id == P_QUAL && prm[P_QUAL] != 0u);
+    uint32_t f = y100 % 100u, oct = y100 / 100u + (f ? 1u : 0u), v = f ? exp2_q(100u - f, base) : base;
+    return oct < 32u ? v >> oct : 0u;
+}
+
+/* SIZE as Beads has it (rec.c grain_start): the lower third backwards, 8 ms .. 4 s, fully clockwise the delay */
+static uint32_t grain_ms(uint32_t v)
+{
+    int32_t s1000 = v < 34u ? (int32_t)(3u * v * (200u - 3u * v) / 10u) : 1500 - 15 * (int32_t)v;
+    s1000 = s1000 * 1025 / 1000;
+    s1000 = s1000 > 1000 ? 1000 : s1000 < 0 ? 0 : s1000;
+    return exp2_neg((uint32_t)s1000 * 9u / 10u, 4000u);
+}
+
+/* DENSITY as Beads has it (rec.c rec_pulses): the grains a second, milli-Hz; 0 at the centre */
+static uint32_t dens_mhz(uint32_t v)
+{
+    return v < 48u ? exp2_neg(16u * v, 130813u) : v > 52u ? exp2_neg(16u * (100u - v), 65406u) : 0u;
 }
 
 /* a parameter's value as shown (its unit: params.c) */
@@ -161,15 +179,29 @@ static void prm_text(char *b, uint32_t id)
         break;
     }
     case F_MS: ms_text(b, env_ms(v, id == P_REL)); break;
-    case F_SIZE: ms_text(b, size_ms(v)); break;
+    case F_SIZE:                                 /* "REV 120 MS", "95 MS", "DELAY" */
+        if (v >= 100u)
+            str_cpy(b, "DELAY", 24);
+        else
+            ms_text(v < 34u ? cat(b, "REV ") : b, grain_ms(v));
+        break;
     case F_TIME: ms_text(b, (REC_MIN_D + v * (REC_N - 2u * REC_MIN_D) / 100u) * 10u / 441u); break;
     case F_SEC: cat(fix(b, 2u * v, 100u), " S"); break;
-    case F_DENS:                                 /* the centre: none; clockwise regular, counter-clockwise random */
-        if (v == 50u)
+    case F_DENS: {                               /* the centre: none; counter-clockwise regular, clockwise random */
+        uint32_t m = dens_mhz(v);
+        if (!m) {
             str_cpy(b, "OFF", 24);
+            break;
+        }
+        p = cat(b, v < 48u ? "REG " : "RND ");   /* (grains a second: the footer says "/S") */
+        if (m < 10000u)
+            fix(p, m / 10u, 100u);
+        else if (m < 100000u)
+            fix(p, m / 100u, 10u);
         else
-            unum(cat(b, v > 50u ? "REG " : "RND "), v > 50u ? (v - 50u) * 2u : (50u - v) * 2u);   /* (0..100) */
+            unum(p, m / 1000u);
         break;
+    }
     case F_X2: fix(b, 2u * v, 100u); break;      /* 0 .. 2.00 */
     case F_JET: fix(b, 5u + (55u * v + 50u) / 100u, 100u); break;   /* 0.05 .. 0.60 */
     case F_NOISE:
@@ -272,9 +304,12 @@ static void strip_draw_run(uint32_t c0, uint32_t n, int32_t head, int32_t read, 
             cv_rect(k, 0, 1, 5, T_TEXT);
             cv_rect(k, h - 5, 1, 5, T_TEXT);
         }
+        if (ui.gmark[c])                         /* a grain reads here: a mark at the top and the bottom */
+            cv_rect(k, 0, 1, 7, T_ACCENT), cv_rect(k, h - 7, 1, 7, T_ACCENT);
         if (c == head)
             cv_rect(k, 0, 1, h, T_ACCENT);
         ui.drawn_pk[c] = ui.col_pk[c];
+        ui.drawn_gm[c] = ui.gmark[c];
     }
     cv_blit(c0, STRIP_Y);
 }
@@ -282,18 +317,23 @@ static void strip_draw_run(uint32_t c0, uint32_t n, int32_t head, int32_t read, 
 static void strip_frame(void)
 {
     static uint8_t dirty[REC_COLS];
-    int32_t head = (int32_t)(rec.w_pub / REC_PER_COL), read = (int32_t)(rec.r_pub / REC_PER_COL), w0 = -1, w1 = -1;
-    uint32_t c, win = rec.win_pub;
+    int32_t head = (int32_t)(rec.w_pub / REC_PER_COL), read = -1, w0 = -1, w1 = -1;
+    uint32_t c, k, win = rec.win_pub;
     int all = ui.strip_full;
     strip_cols();
+    if (rec.delay_mode)                          /* the delay's read head */
+        read = (int32_t)(rec.r_pub / REC_PER_COL);
     if (win && rec.freeze) {                     /* the frozen loop's window: its columns */
-        uint32_t d = REC_MIN_D + prm[P_TIME] * (REC_N - 2u * REC_MIN_D) / 100u;
-        uint32_t st = (rec.w_pub + 2u * REC_N - d - win) % REC_N;
+        uint32_t st = (rec.w_pub + REC_N - win) % REC_N;
         w0 = (int32_t)(st / REC_PER_COL);
-        w1 = (int32_t)(((st + win - 1u) % REC_N) / REC_PER_COL);
+        w1 = (int32_t)(((rec.w_pub + REC_N - 1u) % REC_N) / REC_PER_COL);
     }
+    memset(ui.gmark, 0, sizeof ui.gmark);        /* the grains: a mark where each reads */
+    for (k = 0; k < NG; k++)
+        if (rec.g_pub[k] < REC_N)
+            ui.gmark[rec.g_pub[k] / REC_PER_COL] = 1;
     for (c = 0; c < REC_COLS; c++)
-        dirty[c] = (uint8_t)(all || ui.col_pk[c] != ui.drawn_pk[c]);
+        dirty[c] = (uint8_t)(all || ui.col_pk[c] != ui.drawn_pk[c] || ui.gmark[c] != ui.drawn_gm[c]);
     if (!all && (w0 != ui.d_w0 || w1 != ui.d_w1))   /* the window moved (or came, or went): every column */
         all = 1;
     if (all)
@@ -304,10 +344,12 @@ static void strip_frame(void)
     if (ui.d_read >= 0)
         dirty[ui.d_read] = 1;
     dirty[head] = 1;
-    dirty[read] = 1;
-    if (!all && head == ui.d_head && read == ui.d_read) {   /* nothing moved: only the changed peaks */
-        dirty[head] = ui.col_pk[head] != ui.drawn_pk[head];
-        dirty[read] = ui.col_pk[read] != ui.drawn_pk[read];
+    if (read >= 0)
+        dirty[read] = 1;
+    if (!all && head == ui.d_head && read == ui.d_read) {   /* nothing moved: only the changed peaks and marks */
+        dirty[head] = ui.col_pk[head] != ui.drawn_pk[head] || ui.gmark[head] != ui.drawn_gm[head];
+        if (read >= 0)
+            dirty[read] = ui.col_pk[read] != ui.drawn_pk[read] || ui.gmark[read] != ui.drawn_gm[read];
     }
     for (c = 0; c < REC_COLS;) {                 /* the dirty columns in runs */
         uint32_t e;
@@ -467,7 +509,8 @@ static uint32_t sig_load(uint32_t a)
     (void)a;
     return sig_mix(sig_mix(sig_mix(sig_mix(2166136261u, cpu_pct()), (uint32_t)ui.px << 8 | ui.hot),
                            (uint32_t)ui.hold), (rec.seeds != ui.seeds_seen) << 8 | prm[P_SMODE] << 4 |
-                                               arp.ext_pub << 2 | arp.run_pub << 1);
+                                               arp.ext_pub << 2 | arp.run_pub << 1 | rec.delay_mode << 9 |
+                                               (uint32_t)rec.active << 12);
 }
 
 static void draw_load(uint32_t a)                /* CPU (the audio ISR), the seed mode (lit as seeds come), the clock,
@@ -479,8 +522,13 @@ static void draw_load(uint32_t a)                /* CPU (the audio ISR), the see
     cv_begin(240, 17, T_BG);
     cat(unum(cat(b, "CPU "), cpu_pct()), "%");
     cv_text(8, CAP_IN(S, 17), &AF_S, b, cpu_pct() > 80u ? T_REC : T_MID);
-    cat(cat(b, "SEED "), SMODE_N[prm[P_SMODE] % 3u]);   /* (SEED FREE / KEYS / CLOCK; ACCENT a moment per seed) */
-    cv_text(62, CAP_IN(S, 17), &AF_S, b, rec.seeds != ui.seeds_seen ? T_ACCENT : prm[P_SMODE] ? T_MID : T_DIM);
+    if (rec.delay_mode)                          /* the grains sounding, or DLY in delay mode */
+        str_cpy(b, "DLY", sizeof b);
+    else
+        unum(cat(b, "G "), rec.active);
+    cv_text(62, CAP_IN(S, 17), &AF_S, b, rec.active || rec.delay_mode ? T_THEME : T_DIM);
+    cv_text(94, CAP_IN(S, 17), &AF_S, SMODE_N[prm[P_SMODE] % 3u],   /* the seed mode (ACCENT a moment per seed) */
+            rec.seeds != ui.seeds_seen ? T_ACCENT : prm[P_SMODE] ? T_MID : T_DIM);
     cv_text_r(150, CAP_IN(S, 17), &AF_S, arp.ext_pub ? "EXT" : arp.run_pub ? "RUN" : "INT",
               arp.ext_pub || arp.run_pub ? T_THEME : T_DIM, T_BG);
     cv_rect(x0, 5, w, 7, T_LINE);
@@ -493,8 +541,8 @@ static void draw_load(uint32_t a)                /* CPU (the audio ISR), the see
 
 #define HINT_NAV "SELECT: PAGES \xB7 HOME: GRAINS"
 static const char *const HINT[NPAGES] = {
-    "DIM: SOON \xB7 HOME AGAIN: GRAINS 2", "DIM: SOON \xB7 HOME AGAIN: RANDOM", "DIM: SOON \xB7 HOME AGAIN: GRAINS",
-    "SCL: SEED \xB7 KEY PITCH SOON", "EDIT AGAIN: BORE", "EDIT AGAIN: FLUTE", HINT_NAV, HINT_NAV,
+    "HOME AGAIN: GRAINS 2 \xB7 REC: FREEZE", "HOME AGAIN: RANDOM \xB7 SIZE MAX: DELAY",
+    "RANDOM: EACH GRAIN'S OWN \xB7 HOME: GRAINS", "KEYS: A NOTE SEEDS \xB7 CLOCK: THE TEMPO", "EDIT AGAIN: BORE", "EDIT AGAIN: FLUTE", HINT_NAV, HINT_NAV,
     "ARP TAP: ON / OFF \xB7 ARP + PRESETS: TEMPO", "EFFECTS COME IN A LATER VERSION", "GLO AGAIN: MIDI",
     "PLAY: START / STOP \xB7 GLO AGAIN: GLOBAL"};
 
@@ -634,6 +682,8 @@ static void prm_turn(uint32_t id, int32_t s)     /* a knob turned on a parameter
     if (id == P_QUAL)
         p = cat(b, "QUALITY ");
     prm_text(p, id);
+    if (id == P_DENS && dens_mhz(prm[id]))
+        cat(b + str_len(b), " /S");              /* (grains a second) */
     if (prm_soon(id))
         cat(b + str_len(b), " (SOON)");
     msg(b, 0);

@@ -49,8 +49,8 @@ static const char *const ONOFF_N[2] = {"OFF", "ON"};
 
 #define S PF_SOUND
 static const prm_t PRM[NPRM] = {
-    [P_TIME] = {"TIME", 0, 100, 30, F_TIME, S, 0},       [P_SIZE] = {"SIZE", 0, 100, 50, F_SIZE, S, 0},
-    [P_PITCH] = {"PITCH", 0, 48, 24, F_SEMI, S, 0},      [P_DENS] = {"DENSITY", 0, 100, 50, F_DENS, S, 0},
+    [P_TIME] = {"TIME", 0, 100, 30, F_TIME, S, 0},       [P_SIZE] = {"SIZE", 0, 100, 60, F_SIZE, S, 0},
+    [P_PITCH] = {"PITCH", 0, 48, 24, F_SEMI, S, 0},      [P_DENS] = {"DENSITY", 0, 100, 80, F_DENS, S, 0},
     [P_SHAPE] = {"SHAPE", 0, 100, 50, F_N01, S, 0},      [P_FDBK] = {"FEEDBACK", 0, 100, 0, F_PCT, S, 0},
     [P_WET] = {"DRY/WET", 0, 100, 50, F_PCT, S, 0},      [P_STEREO] = {"STEREO", 0, 100, 50, F_PCT, S, 0},
     [P_TRND] = {"TIME", 0, 100, 0, F_PCT, S, 0},     [P_SRND] = {"SIZE", 0, 100, 0, F_PCT, S, 0},
@@ -161,8 +161,7 @@ static uint32_t exp2_q(uint32_t x100, uint32_t base)   /* base x 2^(x100 / 100) 
 /* the units (the ISR's float maps in sound.c / flute.c follow the same formulas):
  *   ATTACK / DECAY 1 ms x 5000^(v/100) (log2 5000 = 12.288), RELEASE 1 ms x 8000^(v/100) (12.966)
  *   vibrato RATE 0.1 Hz x 120^(v/100) (log2 120 = 6.907)
- *   SIZE 10 ms x 2^(v x 6.75 / 100) (10 ms .. ~1.08 s: half the HI buffer, docs/SPEC.md)
+ *   SIZE and DENSITY: Beads' curves (ui.c grain_ms, dens_mhz; rec.c)
  *   TIME 0..100 % of the buffer behind the write head */
 static uint32_t env_ms(uint32_t v, int rel) { return exp2_q(v * (rel ? 12966u : 12288u) / 1000u, 1000u) / 1000u; }
 static uint32_t vrate_mhz(uint32_t v) { return exp2_q(v * 6907u / 1000u, 100u); }   /* (milli-Hz) */
-static uint32_t size_ms(uint32_t v) { return exp2_q(v * 675u / 100u, 10u); }

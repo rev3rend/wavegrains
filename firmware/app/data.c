@@ -23,15 +23,15 @@ typedef struct {
     uint8_t set[10][2];          /* {id, value} over the defaults */
 } fact_t;
 
-static const fact_t FACT[NFACT] = {
+static const fact_t FACT[NFACT] = {             /* (SIZE, DENSITY: Beads' curves; SIZE 100: the delay) */
     {"BREATHY", 3, {{P_NOISE, 70}, {P_WET, 30}, {P_TIME, 20}}},
-    {"OVERBLOWN", 4, {{P_PRESS, 95}, {P_EMB, 30}, {P_WET, 25}, {P_JREFL, 60}}},
-    {"CLOUD", 6, {{P_DENS, 80}, {P_SIZE, 70}, {P_WET, 70}, {P_TRND, 50}, {P_FDBK, 30}, {P_STEREO, 80}}},
-    {"FROZEN CHOIR", 4, {{P_WET, 85}, {P_SIZE, 60}, {P_DENS, 70}, {P_VDEPTH, 25}}},
-    {"SHIMMER", 5, {{P_PITCH, 36}, {P_FDBK, 50}, {P_WET, 60}, {P_DENS, 75}, {P_STEREO, 90}}},
-    {"TAPE LOOP", 4, {{P_QUAL, 3}, {P_TIME, 60}, {P_FDBK, 40}, {P_WET, 55}}},
-    {"SCATTER", 5, {{P_SMODE, 1}, {P_TRND, 80}, {P_PRND, 40}, {P_WET, 60}, {P_DENS, 60}}},
-    {"DELAY", 3, {{P_TIME, 25}, {P_FDBK, 45}, {P_WET, 40}}},
+    {"OVERBLOWN", 4, {{P_PRESS, 95}, {P_EMB, 40}, {P_WET, 25}, {P_JREFL, 60}}},
+    {"CLOUD", 7, {{P_DENS, 90}, {P_SIZE, 70}, {P_WET, 70}, {P_TRND, 50}, {P_FDBK, 30}, {P_STEREO, 80}, {P_SHAPE, 50}}},
+    {"FROZEN CHOIR", 5, {{P_WET, 85}, {P_SIZE, 72}, {P_DENS, 85}, {P_VDEPTH, 25}, {P_TRND, 30}}},
+    {"SHIMMER", 6, {{P_PITCH, 36}, {P_FDBK, 50}, {P_WET, 60}, {P_DENS, 85}, {P_STEREO, 90}, {P_SIZE, 65}}},
+    {"TAPE LOOP", 5, {{P_QUAL, 3}, {P_TIME, 60}, {P_FDBK, 40}, {P_WET, 55}, {P_SIZE, 100}}},
+    {"SCATTER", 6, {{P_SMODE, 1}, {P_TRND, 80}, {P_PRND, 40}, {P_WET, 60}, {P_DENS, 70}, {P_SRND, 40}}},
+    {"DELAY", 4, {{P_TIME, 25}, {P_FDBK, 45}, {P_WET, 40}, {P_SIZE, 100}}},
 };
 
 static struct {

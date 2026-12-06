@@ -8,7 +8,7 @@
  * dependency order:
  *   params.c  every setting: ranges, defaults, pages, CCs, the units shown
  *   seq.c     hold, the arpeggiator, the transport and MIDI clock, the seeding clock, MIDI out (Blue Vocoder's)
- *   rec.c     the recorder (a circular buffer in the pool) and its read side; the seeds
+ *   rec.c     the recorder (a circular buffer in the pool) and the grains (after Beads); the seeds
  *   flute.c   the flute: STK's jet / bore waveguide x 8 voices, the notes, MIDI in (float on the FPU)
  *   sound.c   the audio ISR: MIDI, the flute, the recorder, DRY/WET, the output
  *   data.c    the settings record, the factory and user presets
@@ -32,6 +32,7 @@
 
 static void app_init(void)
 {
+    rec_init();
     data_load();
     ui_init();
     ui_draw();

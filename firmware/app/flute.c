@@ -159,7 +159,7 @@ static void fl_start(uint32_t i, uint32_t note, uint32_t vel)
     v->quiet = 0;
     v->rng = v->rng ? v->rng : 0x2545F491u + i * 0x9E3779B9u;
     v->age = ++fl.age;
-    rec_seed_note();                             /* SEED KEYS (rec.c) */
+    rec_seed_note(note);                         /* SEED KEYS (rec.c) */
 }
 
 static __attribute__((noinline)) void voice_on(uint32_t note)
@@ -171,7 +171,7 @@ static __attribute__((noinline)) void voice_on(uint32_t note)
             fl.v[i].stage = VS_ATK;
             fl.v[i].vel = (uint8_t)vel;
             fl.v[i].age = ++fl.age;
-            rec_seed_note();
+            rec_seed_note(note);
             return;
         }
     for (i = 0; i < nv; i++) {                   /* a free voice, else the oldest */
