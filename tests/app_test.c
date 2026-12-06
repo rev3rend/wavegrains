@@ -26,10 +26,16 @@ static void check(const char *what, int ok)
     failed += !ok;
 }
 
+static int reader_alive;                         /* the reader test: a HELLO every 2 s, as a real reader sends */
+static void sr_hello(void);
+
 static void frames(uint32_t n)
 {
-    while (n--)
+    while (n--) {
+        if (reader_alive && fm1_ms % 2000u < 16u && !host_sx_ready)   /* (not over a frame still waiting) */
+            sr_hello();
         host_frame();
+    }
 }
 
 static void tap(uint32_t b)
@@ -1387,6 +1393,159 @@ static void timing(void)
     quiet();
 }
 
+/* ------------------------------------------------------------ the screen reader (fm1-reader) --- */
+static void sr_hello(void)
+{
+    static const uint8_t HELLO[5] = {0x7D, 0x53, 0x52, 1, 1};   /* (between F0 and F7) */
+    host_sysex_in(HELLO, sizeof HELLO);
+}
+
+/* the SAYs sent since the last call, joined with " | " into out; the flags of the last one */
+static uint32_t sr_heard(char *out, uint32_t max, uint32_t *flags)
+{
+    static uint32_t pos;
+    uint32_t i = pos, n = 0, says = 0;
+    out[0] = 0;
+    if (pos > host_sx_out_len)
+        pos = i = 0;
+    while (i + 6u < host_sx_out_len) {
+        if (host_sx_out[i] == 0xF0 && host_sx_out[i + 1u] == 0x7D && host_sx_out[i + 4u] == 16u) {
+            uint32_t j = i + 6u;
+            if (flags)
+                *flags = host_sx_out[i + 5u];
+            if (says++ && n + 3u < max)
+                out[n++] = ' ', out[n++] = '|', out[n++] = ' ';
+            while (j < host_sx_out_len && host_sx_out[j] != 0xF7 && n + 1u < max)
+                out[n++] = (char)host_sx_out[j++];
+            out[n] = 0;
+            i = j;
+        }
+        i++;
+    }
+    pos = host_sx_out_len;
+    return says;
+}
+
+static void reader(void)
+{
+    char said[2048];
+    uint32_t fl = 0;
+    host_nor_erase();
+    power_cycle();
+    host_sx_out_len = 0;
+    frames(10);
+    check("no reader: nothing sent (a DAW on the port sees no bytes)", host_sx_out_len == 0u);
+    sr_hello();
+    frames(2);
+    check("HELLO: answered with the name and version", host_sx_out_len > 10u && host_sx_out[4] == 1u &&
+          !memcmp(host_sx_out + 6, APP_NAME " " APP_VERSION, sizeof(APP_NAME " " APP_VERSION) - 1u));
+    reader_alive = 1;
+    frames(30);
+    sr_heard(said, sizeof said, &fl);
+    printf("  (on HELLO: \"%s\")\n", said);
+    check("then the whole screen (SAYs of 160 at most): the page, its values, the preset, the recorder, the status",
+          strstr(said, "grains page.") && strstr(said, "density random 7.11 grains per second") &&
+          strstr(said, "preset factory 1 breathy") && strstr(said, "quality high, 2.2 seconds") &&
+          strstr(said, "distortion off") && strstr(said, "0 of 8 voices") && !strstr(said, "  "));
+    set_page(PG_FLUTE);
+    frames(20);
+    sr_heard(said, sizeof said, &fl);
+    printf("  (a page: \"%s\")\n", said);
+    check("a page: its name and values in full words",
+          !strcmp(said, "flute page. pressure 1.62, embouchure 0.37, noise 0.28, velocity 50 percent"));
+    set_page(PG_GRAINS);
+    frames(20);
+    sr_heard(said, sizeof said, 0);
+    host_turn(EN_K3, 7);
+    frames(20);
+    sr_heard(said, sizeof said, &fl);
+    printf("  (a knob: \"%s\")\n", said);
+    check("a knob: its value, spelled out (grains pitch plus 7 semitones)",
+          !strcmp(said, "grains pitch plus 7 semitones") && fl == SR_NOW);
+    host_turn(EN_K4, -80);
+    frames(20);
+    sr_heard(said, sizeof said, 0);
+    printf("  (density: \"%s\")\n", said);
+    check("density: regular 130 grains per second", !strcmp(said, "grains density regular 130 grains per second"));
+    tap(B_REC);
+    frames(20);
+    sr_heard(said, sizeof said, 0);
+    check("a button: \"freeze on, the buffer held\"", !strcmp(said, "freeze on, the buffer held"));
+    tap(B_REC);
+    frames(20);
+    sr_heard(said, sizeof said, 0);
+    set_page(PG_CHORD);
+    frames(20);
+    sr_heard(said, sizeof said, 0);
+    fm1_in.notes = 1u << 7 | 1u << 11 | 1u << 14;
+    frames(20);
+    fm1_in.notes = 0;
+    frames(20);
+    sr_heard(said, sizeof said, 0);
+    printf("  (the chord: \"%s\")\n", said);
+    check("the CHORD page, a chord held: its intervals said", strstr(said, "chord 0 plus 4 plus 7") != 0);
+    {
+        static const uint8_t WHERE[4] = {0x7D, 0x53, 0x52, 3};
+        host_sysex_in(WHERE, sizeof WHERE);
+        frames(30);
+        sr_heard(said, sizeof said, 0);
+        printf("  (WHERE on CHORD: \"%s\")\n", said);
+        check("WHERE: the whole screen again (the CHORD page with its intervals)",
+              strstr(said, "chord page.") && strstr(said, "intervals 0 plus 4 plus 7") && strstr(said, "keys octave 0") &&
+              strstr(said, "chord on"));
+    }
+    set_page(PG_GRAINS);
+    frames(20);
+    sr_heard(said, sizeof said, 0);
+    tap(B_SAVE);
+    frames(30);
+    sr_heard(said, sizeof said, 0);
+    printf("  (SAVE: \"%s\")\n", said);
+    check("SAVE: the screen said (the slot, the name, the knobs)",
+          strstr(said, "save preset. into user 1 empty, name breathy") && strstr(said, "knob 2: the letter"));
+    host_turn(EN_PRESET, 2);
+    frames(30);
+    sr_heard(said, sizeof said, 0);
+    check("SAVE: the slot as it changes (into user 3 empty)", strstr(said, "into user 3 empty") != 0);
+    tap(B_PLAY);
+    frames(20);
+    sr_heard(said, sizeof said, 0);
+    check("SAVE cancelled: said", strstr(said, "save cancelled") != 0);
+    flash_ok = 0;
+    tap(B_SAVE);
+    tap(B_SAVE);
+    frames(4);
+    sr_heard(said, sizeof said, &fl);   /* (said at once, KEEP: a warning is not debounced) */
+    flash_ok = 1;
+    check("a failure: said as a warning (KEEP)", strstr(said, "save failed") && fl == SR_KEEP);
+    {   /* no abbreviation left in any page's readout (the rules: full words; spelled: C P U, U S B, MIDI) */
+        uint32_t p2, bad = 0, i;
+        for (p2 = 0; p2 < NPAGES; p2++) {
+            char d[SR_MAX * 3u];
+            set_page(p2);
+            d[0] = 0;
+            spk_page(d, sizeof d);
+            for (i = 0; d[i]; i++)
+                if (d[i] >= 'A' && d[i] <= 'Z' && !strchr("MIDCPUSB", d[i]))
+                    bad++, printf("  (page %u: \"%s\")\n", p2, d);
+        }
+        check("every page's readout: no abbreviation left (only spelled letters: C P U, U S B, MIDI)", bad == 0u);
+    }
+    host_sx_out_len = 0;
+    sr_heard(said, sizeof said, 0);
+    reader_alive = 0;
+    frames(400);                                 /* 6.4 s without a HELLO: the reader is gone */
+    {
+        uint32_t before = host_sx_out_len;
+        tap(B_REC);
+        frames(20);
+        check("no HELLO for 5 s: the reader gone, nothing more sent", !sr_on() && host_sx_out_len == before);
+        tap(B_REC);
+    }
+    set_page(PG_GRAINS);
+    quiet();
+}
+
 /* ---------------------------------------------------------------- MIDI --- */
 static void midi(void)
 {
@@ -1479,6 +1638,7 @@ int main(void)
     chord();
     quality();
     timing();
+    reader();
     midi();
     puts(failed ? "APP TEST FAILED" : "app test passed");
     return failed ? 1 : 0;

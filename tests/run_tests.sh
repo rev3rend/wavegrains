@@ -22,6 +22,7 @@
 #                sample by sample, the sustained pitch, level and shape
 #   distortion   fx.c against the author's gen~ distortion export (dist_test.c, dist_ref.h from tools/gen_dist_ref.sh),
 #                and its inserts
+#   sidecar      docs/synthaccess/Wavegrains.json (MIDItoSpeech): as generated from the firmware, every CC it sends
 # WEB:
 #   installer    fm1pkg.js / fm1ota.js against Python and a simulated FM-1, the page assembled (web/test_web.mjs)
 #   emulator     the app to WebAssembly (web/emu/build.sh) and driven without a browser (web/emu/emu_test.mjs)
@@ -73,6 +74,10 @@ run "flute: STK 5.0.1's own Flute (tests/flute_ref.h): onset, pitch, level, shap
 
 $CC $APP_FLAGS -o "$OUT/dist_test" tests/dist_test.c -lm
 run "distortion: the author's gen~ export (tests/dist_ref.h), the inserts" "$OUT/dist_test"
+
+$CC $APP_FLAGS -o "$OUT/gen_synthaccess" tools/gen_synthaccess.c -lm
+run "MIDItoSpeech sidecar: current, every CC the firmware sends, in the screen's words" python3 tests/synthaccess_check.py \
+    "$OUT/gen_synthaccess" docs/synthaccess/Wavegrains.json firmware/app/params.c
 
 # ---------------------------------------------------------------- sanitizers
 SAN="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g"

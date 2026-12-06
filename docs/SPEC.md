@@ -343,16 +343,33 @@ Note: at DRIVE 1 the −70 dB threshold squashes hard and the × 7 make-up does 
 - **Clock and transport:** in over USB and TRS (start / stop / continue / clock), out over USB with CLOCK OUT.
 - TRS MIDI IN on by default.
 
-## Accessibility
+## Accessibility (milestone 7, built 2026-12-06)
 
-- **FM-1 Screen Reader** (Charles Vestal's fm1-reader protocol, version 1): `sr.c` and `speak.c` as in Percolator and
-  Blue Vocoder: answers HELLO over USB-MIDI SysEx, silent until then; says pages with their values in full words,
-  footer messages once they settle ("grain pitch plus 7 semitones", "freeze on"), warnings whole, and the whole
-  screen on HELLO / WHERE in parts of at most 160 characters. The buffer strip is said as words (frozen or not, grains
-  alive, quality, buffer length).
-- **MIDItoSpeech** (IDM NYU synthaccess): `docs/synthaccess/Wavegrains.json` and its README: every CC the FM-1 sends,
-  each value in the screen's words, generated from the firmware's tables (`tools/gen_synthaccess.c`), kept current by
-  `tests/synthaccess_check.py`.
+- **FM-1 Screen Reader** (Charles Vestal's fm1-reader protocol, version 1, https://charlesvestal.github.io/fm1-reader/):
+  `firmware/app/sr.c` (Percolator's and Blue Vocoder's, unchanged but for the name) answers HELLO over USB-MIDI SysEx
+  with "WAVEGRAINS v0.1" and sends nothing until one comes (a DAW on the port sees no bytes); a reader silent for 5 s
+  is gone. `firmware/app/speak.c` says what changes, in full words:
+  - a page and its values: "flute page. pressure 1.62, embouchure 0.37, noise 0.28, velocity 50 percent"; DENSITY with
+    its unit ("random 7.11 grains per second"); SIZE ("reverse 95 milliseconds", "delay"); the CHORD page with its
+    intervals and the keys' octave ("intervals 0 plus 4 plus 7, keys octave 0");
+  - the footer's messages once they settle: a knob ("grains pitch plus 7 semitones"), a button ("freeze on, the
+    buffer held"), a chord ("chord 0 plus 4 plus 7"), a preset ("factory 2 overblown", "user 3 mine"); a failure as a
+    warning (KEEP: "save failed");
+  - the SAVE screen when it opens (the slot, the name, the cursor, what each knob does), then its slot and name as
+    they change;
+  - on the first HELLO and on WHERE the whole screen, in parts of at most 160 characters: the page, the preset (and
+    "changed"), the quality and its length, frozen, the grains sounding or the delay mode, the seed mode, the chord,
+    the distortion's insert, hold, the arpeggiator, the voices, the octave, the CPU.
+  The platform hook (as in Percolator and Blue Vocoder): `app_sysex()` in `firmware/src/main.c`'s loop, before the
+  update entry (`ota_service`), declared in `app.h`; the app takes only the reader's frames (`F0 7D 53 52 ...`) and
+  leaves every other frame to the update protocol. The host tests' SysEx stand-ins in `tests/host_platform.h`.
+  Tested (`tests/app_test.c`, "reader"): silence before a HELLO, the answer, the whole screen, a page, a knob, DENSITY,
+  a button, a chord, WHERE on the CHORD page, the SAVE screen and its slot, a cancel, a failure (KEEP), no
+  abbreviation left on any page, the reader gone after 5 s.
+- **MIDItoSpeech** (IDM NYU synthaccess): `docs/synthaccess/Wavegrains.json` and its README: every CC the FM-1 sends
+  (46), each labelled by its page ("grains pitch", "bore jet reflection", "distortion insert") and each value in the
+  screen reader's words, generated from the firmware's tables (`tools/gen_synthaccess.c`), kept current and spot-checked
+  by `tests/synthaccess_check.py` (in the suite). TIME's milliseconds are HI's (the sidecar cannot know the mode).
 
 ## Open questions
 
@@ -404,7 +421,9 @@ Each can be tested on the host and heard in the emulator.
    MIDI Stop halts it), SEED CLOCK and SEED KEYS (milestone 3). Three mutations (the arp's tick table, the clock out,
    AUTO's timeout) each fail.
 6. **Presets:** the 8 factory sounds, 32 user slots, the SAVE screen, program change, revert, INIT.
-7. **MIDI and accessibility:** every CC, the screen reader (`sr.c`, `speak.c`), the SynthAccess JSON and its check.
+7. **MIDI and accessibility** (done on the host 2026-12-06): every CC (from milestone 1, checked), the screen reader
+   (`sr.c`, `speak.c`, the `app_sysex` hook), the SynthAccess JSON and its check (above). Left: tried with fm1-reader
+   and MIDItoSpeech on the computer.
 8. **Release:** v1.0, the GitHub Pages site (`web/make_site.py`, `pages.yml`): the browser emulator and the web
    installer with the released `.fwsc`, linked from the README.
 9. **Later:** more effects, as specified then (the distortion came with milestone 4: "Effects").
