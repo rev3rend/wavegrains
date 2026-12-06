@@ -1,10 +1,19 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * Copyright (C) 2026 M-Vave-OP1 contributors */
-/* Host test of the app (firmware/app/) on the host platform (tests/host_platform.h): the start app's screen (drawn,
- * lazy, redrawn after the platform drew over it, the layout lint), its LEDs, its record in flash (SAVE, power-on,
- * another app's data, values out of range) and its sound (pitch of a key and of a MIDI note, note off, a lost MIDI
- * stream, app_audio_stop, no clicks). Screens in build/shots/. A template: when the app changes,
- * change these checks with it, and prove each new one can fail (break the code once, watch it go red).
+ * Copyright (C) 2026 M-Vave-OP1 contributors
+ * Copyright (C) 2026 R. Luke DuBois */
+/* Host test of Wavegrains (firmware/app/, docs/SPEC.md) on the host platform (tests/host_platform.h):
+ *   screen   every page and the SAVE screen drawn, lazy, redrawn after app_redraw; the layout lint and no label running
+ *            into its value at every parameter's widest values; the buffer strip (drawn from the recorder, still while
+ *            frozen); PNGs in build/shots/
+ *   controls the controls table's rows (docs/SPEC.md "Controls"): the page buttons, HOME / ARP / SAVE taps and holds,
+ *            REC, SEQ, PLAY, OCT, SELECT, ALGORITHM, PRESETS (and with ARP held), KNOB 1..4; the LEDs
+ *   stored   a user preset saved with its name, a power cycle, the settings, another app's records, damaged values, an
+ *            older (shorter) preset bank, no flash
+ *   sound    the flute's pitch (keys, MIDI, the octave, the bend), its level, no click, silence after the release,
+ *            note-offs (off, velocity 0, another channel, a lost stream, CC 123, app_audio_stop), the voices (8, VOICES
+ *            1, stealing), the recorder (the delay, FREEZE, FEEDBACK), DRY/WET
+ *   MIDI     notes and CCs out, CCs in, program change, the seeds (KEYS, CLOCK)
+ * Prove a new check can fail: break the code once, watch it go red.
  *   cc -O1 -Ibuild/gen -Ifirmware/src -Ifirmware/app -Itests -o build/host/app_test tests/app_test.c -lm
  *   build/host/app_test */
 #include "host_platform.h"
@@ -13,9 +22,38 @@
 static int failed;
 static void check(const char *what, int ok)
 {
-    printf("%-60s %s\n", what, ok ? "ok" : "FAIL");
+    printf("%-64s %s\n", what, ok ? "ok" : "FAIL");
     failed += !ok;
 }
+
+static void frames(uint32_t n)
+{
+    while (n--)
+        host_frame();
+}
+
+static void tap(uint32_t b)
+{
+    host_press(b, 1);
+    host_frame();
+    host_press(b, 0);
+    host_frame();
+}
+
+static void hold(uint32_t b, uint32_t ms)
+{
+    host_press(b, 1);
+    frames(ms / 16u + 2u);
+    host_press(b, 0);
+    host_frame();
+}
+
+#define SECS 2u
+static int32_t buf[2u * (FS * SECS + CTL)];   /* (+ a block: render rounds up) */
+
+static void render(uint32_t frames_n) { host_render(buf, (frames_n + CTL - 1u) / CTL * CTL); }   /* (rounded up: every
+                                                                                * frame asked for is fresh) */
+#define FR(f) (buf + 2u * (f))           /* frame f of the last render (stereo: two samples a frame) */
 
 /* ---------------------------------------------------------------- screen --- */
 static uint32_t ink_rows(uint32_t y0, uint32_t y1)   /* rows in y0..y1 with anything but the background */
@@ -30,12 +68,40 @@ static uint32_t ink_rows(uint32_t y0, uint32_t y1)   /* rows in y0..y1 with anyt
     return n;
 }
 
+static uint32_t count_colour(uint32_t y0, uint32_t y1, uint16_t c)
+{
+    uint32_t i, n = 0;
+    for (i = y0 * 240u; i < y1 * 240u; i++)
+        n += host_fb[i] == c;
+    return n;
+}
+
+static int32_t head_x(void)                      /* the write head's column in the strip (ACCENT down its middle) */
+{
+    uint32_t x;
+    for (x = 0; x < 240u; x++)
+        if (host_fb[(STRIP_Y + 30u) * 240u + x] == T_ACCENT)
+            return (int32_t)x;
+    return -1;
+}
+
+static void goto_page(uint32_t p)                /* SELECT until the page is p */
+{
+    int guard = 20;
+    while (ui.page != p && guard--) {
+        host_turn(EN_SELECT, 1);
+        host_frame();
+    }
+}
+
 static void screen(void)
 {
-    uint16_t key0;
+    uint32_t p, id, pass;
+    char path[64];
     host_boot();
     host_frame();
-    check("boot: the name and version drawn", ink_rows(40, 100) > 20u);
+    check("boot: the top bar, the strip and the cells drawn",
+          ink_rows(0, TOP_H) > 8u && ink_rows(CELL_Y, STAT_Y) > 20u && ui.page == PG_GRAINS);
     {   /* the large face is sparse (tools/gen_aa_font.py L_CHARS): a character it lacks draws as a space */
         const char *c = APP_NAME;
         int all = 1;
@@ -43,207 +109,707 @@ static void screen(void)
             all &= glyph_at(&AF_L, (uint8_t)*c) >= 0;
         check("boot: every character of APP_NAME is in the large font", all);
     }
-    check("boot: the keys row drawn", ink_rows(120, 148) > 20u);
-    host_png("build/shots/home.png");
-    key0 = host_fb[134u * 240u + 16u];
+    check("boot: the preset F1 shown, not changed", dat.cur == 0 && !sound_changed());
+    host_png("build/shots/boot.png");
     host_frame();
     check("lazy: nothing changed, nothing sent to the panel", host_blits == 0u);
 
-    fm1_in.notes = 1u;                                  /* F3 held */
-    host_press(B_PLAY, 1);
+    for (p = 0; p < NPAGES; p++) {               /* every page through SELECT, a PNG each */
+        goto_page(p);
+        frames(2);
+        snprintf(path, sizeof path, "build/shots/page_%02u_%s.png", p, PAGE_NAME[p]);
+        for (char *c = path + 12; *c; c++)       /* ("GRAINS 2": no space in the file's name) */
+            if (*c == ' ')
+                *c = '_';
+        host_png(path);
+        check(PAGE_NAME[p], ui.page == p && ink_rows(ROW_Y, STAT_Y) > 10u && host_clipped == 0u);
+    }
+    host_turn(EN_SELECT, 1);
     host_frame();
-    check("a key held: drawn in the accent", host_fb[134u * 240u + 16u] != key0 && host_fb[134u * 240u + 16u] == T_ACCENT);
-    check("a key held: its LED lit (id 14), the others dark", host_led[14] && !host_led[15]);
-    check("a button held: its LED lit", host_led[panel.btn[B_PLAY]]);
-    check("a button held: its name drawn", ink_rows(160, 180) > 8u);
-    host_png("build/shots/held.png");
-    fm1_in.notes = 0;
-    host_press(B_PLAY, 0);
-    host_frame();
-    check("released: the LEDs dark again", !host_led[14] && !host_led[panel.btn[B_PLAY]]);
+    check("SELECT past MIDI: back to GRAINS", ui.page == PG_GRAINS);
 
-    host_turn(EN_K1, 3);
-    host_frame();
-    check("a knob turned: the screen follows", host_blits > 0u && knob[0] == 3);
-    host_turn(EN_K4, -2);
-    host_frame();
-    check("KNOB 4 counter-clockwise: negative", knob[3] == -2);
+    host_clipped = 0;
+    ui.overlaps = 0;
+    for (pass = 0; pass < 3u; pass++) {          /* every parameter at its min, max and default, on its page */
+        for (id = 0; id < NPRM; id++)
+            prm[id] = pass == 0u ? PRM[id].min : pass == 1u ? PRM[id].max : PRM[id].def;
+        rec.freeze = pass == 1u;
+        arp.on = arp.hold = pass == 1u;
+        fl.sounding = pass == 1u ? 8u : 0u;
+        for (p = 0; p < NPAGES; p++) {
+            goto_page(p);
+            host_frame();
+        }
+    }
+    {
+        char m[80];
+        snprintf(m, sizeof m, "layout: nothing cut at the widest values (%u, %s)", host_clipped,
+                 host_clip_what ? host_clip_what : "-");
+        check(m, host_clipped == 0u);
+    }
+    {
+        char m[80];
+        snprintf(m, sizeof m, "layout: no label runs into its value (%u, %s)", ui.overlaps,
+                 ui.overlap_what ? ui.overlap_what : "-");
+        check(m, ui.overlaps == 0u);
+    }
+    prm_defaults();
+    rec.freeze = 0;
+    arp.on = arp.hold = 0;
+    fl.sounding = 0;
+    goto_page(PG_GRAINS);
+    host_png("build/shots/widest_reset.png");
 
-    memset(host_fb, 0, sizeof host_fb);                 /* the platform drew over the screen (UBOOT countdown) */
-    app_redraw = 1;
-    host_frame();
-    check("app_redraw: the whole screen drawn again", ink_rows(40, 100) > 20u && !app_redraw);
-
-    fm1_in.notes = (1u << 27) - 1u;                     /* everything at its widest */
-    fm1_in.buttons = (1u << 14) - 1u;
-    host_turn(EN_K1, -2000);                            /* (clamped at -999) */
-    host_turn(EN_K2, -2000);
-    host_turn(EN_K3, -2000);
-    host_turn(EN_K4, -2000);
-    tone.last_midi = 127;
-    host_frame();
-    host_png("build/shots/widest.png");
-    check("layout: nothing cut or outside its canvas", host_clipped == 0u);
-    if (host_clipped)
-        printf("  (%u, the last: %s)\n", host_clipped, host_clip_what);
-    check("knobs clamped at -999", knob[0] == -999 && knob[3] == -999);
-    fm1_in.notes = fm1_in.buttons = 0;
-    tone.last_midi = 0;
+    {
+        uint32_t before = ink_rows(0, 240);
+        memset(host_fb, 0, sizeof host_fb);      /* the platform drew over the screen (UBOOT countdown) */
+        app_redraw = 1;
+        host_frame();
+        check("app_redraw: the whole screen drawn again", ink_rows(0, 240) == before && before > 100u && !app_redraw);
+    }
 }
 
-/* ---------------------------------------------------------------- flash --- */
-static void power_cycle(void)                           /* the app's RAM gone, the flash kept */
+/* the strip after some sound: the waveform where it was written, the write head moving, still while frozen */
+static void strip(void)
 {
-    memset(knob, 0, sizeof knob);
-    saved = 0;
+    int32_t x0, x1, x2;
+    goto_page(PG_GRAINS);
+    prm[P_WET] = 50;
+    fm1_in.notes = 1u << 12;                     /* F4 */
+    render(FS / 2u);
+    fm1_in.notes = 0;
+    render(FS / 4u);
+    host_frame();
+    x0 = head_x();
+    check("strip: the waveform drawn where the flute was recorded", count_colour(STRIP_Y, STRIP_Y + STRIP_BIG, T_THEME) > 400u);
+    check("strip: the write head drawn", x0 >= 0);
+    render(FS / 4u);
+    host_frame();
+    x1 = head_x();
+    check("strip: the write head moves with the recording (~27 columns in 0.25 s)", x1 - x0 >= 20 && x1 - x0 <= 34);
+    host_png("build/shots/strip.png");
+    tap(B_REC);
+    render(FS / 4u);
+    host_frame();
+    x2 = head_x();
+    check("strip: frozen, the write head stays", rec.freeze && x2 == x1);
+    check("strip: frozen, the loop's window on SURF", count_colour(STRIP_Y, STRIP_Y + STRIP_BIG, T_SURF) > 100u);
+    host_png("build/shots/frozen.png");
+    tap(B_REC);
+    check("REC again: FREEZE off", !rec.freeze);
+    goto_page(PG_FLUTE);
+    host_frame();
+    check("small strip on the other pages", count_colour(STRIP_Y, STRIP_Y + STRIP_SMALL, T_THEME) > 50u);
+    goto_page(PG_GRAINS);
+}
+
+/* ---------------------------------------------------------------- controls --- */
+static void controls(void)
+{
+    uint32_t pkt, got;
+    uint8_t t0;
+    goto_page(PG_GRAINS);
+    tap(B_HOME);
+    check("HOME on GRAINS: GRAINS 2", ui.page == PG_GRAINS2);
+    tap(B_HOME);
+    check("HOME again: RANDOM", ui.page == PG_RANDOM);
+    tap(B_HOME);
+    check("HOME again: GRAINS", ui.page == PG_GRAINS);
+    tap(B_EDIT);
+    check("EDIT: FLUTE", ui.page == PG_FLUTE);
+    tap(B_EDIT);
+    check("EDIT again: BORE", ui.page == PG_BORE);
+    tap(B_ENV);
+    check("ENV: BREATH", ui.page == PG_BREATH);
+    tap(B_LFO);
+    check("LFO: VIBRATO", ui.page == PG_VIB);
+    tap(B_SCL);
+    check("SCL: SEED", ui.page == PG_SEED);
+    tap(B_FX);
+    check("FX: the FX page (SOON)", ui.page == PG_FX && ink_rows(ROW_Y + ROW_H, ROW_Y + 2u * ROW_H) > 5u);
+    host_png("build/shots/fx_soon.png");
+    tap(B_GLO);
+    check("GLO: GLOBAL", ui.page == PG_GLO);
+    tap(B_GLO);
+    check("GLO again: MIDI", ui.page == PG_MIDI);
+    tap(B_HOME);
+    check("HOME from elsewhere: GRAINS", ui.page == PG_GRAINS);
+
+    tap(B_ARP);
+    check("ARP tap: the arp on", arp.on);
+    tap(B_ARP);
+    check("ARP tap again: off", !arp.on);
+    hold(B_ARP, 600);
+    check("ARP held: the ARP page, the arp not toggled", ui.page == PG_ARP && !arp.on);
+    host_press(B_ARP, 1);
+    host_frame();
+    t0 = prm[P_TEMPO];
+    host_turn(EN_PRESET, 5);
+    host_frame();
+    host_press(B_ARP, 0);
+    host_frame();
+    check("ARP held + PRESETS: the tempo, no toggle, the preset kept",
+          prm[P_TEMPO] == t0 + 5 && !arp.on && dat.cur == 0);
+    tap(B_SEQ);
+    check("SEQ: hold on", arp.hold);
+    tap(B_SEQ);
+    check("SEQ again: hold off", !arp.hold);
+    tap(B_OCTUP);
+    check("OCT+: the octave up", prm[P_OCT] == 3u);
+    tap(B_OCTDN);
+    tap(B_OCTDN);
+    check("OCT- twice: the octave down", prm[P_OCT] == 1u);
+    tap(B_OCTUP);
+
+    goto_page(PG_GRAINS);
+    render(CTL * 8u);                            /* (the switches' CCs queued above go out first) */
+    while (host_midi_out(&pkt))
+        ;
+    host_turn(EN_K1, 5);
+    host_frame();
+    render(CTL);
+    got = host_midi_out(&pkt) ? pkt : 0;
+    check("KNOB 1 on GRAINS: TIME +5, out as CC 22", prm[P_TIME] == 35u && ((got >> 8) & 0xF0u) == 0xB0u &&
+                                                         ((got >> 16) & 0x7Fu) == 22u && ((got >> 24) & 0x7Fu) == prm_to_cc(P_TIME));
+    check("a knob turned: the footer says it", msg_on() && strstr(ui.msg, "TIME") != 0);
+    check("a knob turned: the preset marked changed", sound_changed());
+    host_turn(EN_K4, -60);
+    host_frame();
+    check("KNOB 4 clamps at the range", prm[P_DENS] == 0u);
+    host_turn(EN_ALGO, 1);
+    host_frame();
+    check("ALGORITHM: the quality (MID, SOON)", prm[P_QUAL] == 1u && strstr(ui.msg, "SOON") != 0);
+    host_turn(EN_ALGO, -1);
+    host_frame();
+
+    hold(B_HOME, 600);
+    check("HOME held: revert to the preset (F1: TIME 20)", !sound_changed() && prm[P_TIME] == 20u);
+    host_turn(EN_PRESET, 1);
+    host_frame();
+    check("PRESETS: F2 OVERBLOWN loaded on the turn", dat.cur == 1u && prm[P_PRESS] == 95u && !sound_changed());
+    host_png("build/shots/preset_f2.png");
+    host_turn(EN_PRESET, 10);
+    host_frame();
+    check("PRESETS onto an empty user slot: shown, not loaded", dat.cur == 11u && prm[P_PRESS] == 95u &&
+                                                                     strstr(ui.msg, "EMPTY") != 0);
+    host_turn(EN_PRESET, -40);
+    host_frame();
+    check("PRESETS back to F1", dat.cur == 0u && prm[P_NOISE] == 70u);
+
+    hold(B_SAVE, 600);
+    check("SAVE held: INIT (NEW), the screen not opened", dat.is_new && !ui.save_on && prm[P_NOISE] == PRM[P_NOISE].def);
+    host_frame();
+    host_png("build/shots/init_new.png");
+    tap(B_SAVE);
+    check("SAVE tap: the SAVE screen", ui.save_on);
+    host_frame();
+    host_png("build/shots/save_screen.png");
+    check("SAVE screen: drawn, nothing cut", ink_rows(40, 160) > 60u && host_clipped == 0u);
+    tap(B_PLAY);
+    check("SAVE screen: another button cancels", !ui.save_on && strstr(ui.msg, "CANCEL") != 0);
+    render(CTL);
+    tap(B_PLAY);                                 /* (the cancelling press was not a transport press) */
+    render(CTL * 4u);
+    host_frame();
+    check("PLAY: the transport runs", arp.run_pub);
+    tap(B_PLAY);
+    render(CTL * 4u);
+    host_frame();
+    check("PLAY again: stopped", !arp.run_pub);
+    preset_load(0);
+
+    fm1_in.notes = 1u;                           /* a key held: its LED lit once it sounds */
+    render(CTL * 4u);
+    host_frame();
+    check("a key held: its LED lit (id 14), the others dark", host_led[14] && !host_led[15]);
+    host_press(B_REC, 1);
+    host_frame();
+    check("a button held: its LED lit", host_led[panel.btn[B_REC]]);
+    host_press(B_REC, 0);
+    host_frame();
+    check("REC: FREEZE on, its LED stays lit", rec.freeze && host_led[panel.btn[B_REC]]);
+    tap(B_REC);
+    fm1_in.notes = 0;
+    render(FS / 2u);
+    host_frame();
+    check("released: the key's LED dark", !host_led[14]);
+}
+
+/* ---------------------------------------------------------------- stored --- */
+static void power_cycle(void)                    /* the app's RAM gone (and the pool: zero at boot), the flash kept */
+{
+    uint32_t pkt;
+    memset((void *)prm, 0, sizeof prm);
+    memset(&dat, 0, sizeof dat);
+    memset(&fl, 0, sizeof fl);
+    memset(&rec, 0, sizeof rec);
+    memset(&arp, 0, sizeof arp);
+    arp.note = arp.note_pub = -1;
+    memset(&ccq, 0, sizeof ccq);
+    memset((void *)&snd, 0, sizeof snd);
+    snd.master_q8 = 256;
+    memset(&ui, 0, sizeof ui);
+    ui.drawn_page = 0xFF;
+    memset(rec_buf, 0, sizeof rec_buf);
+    memset(fl_bore, 0, sizeof fl_bore);
+    memset(fl_jet, 0, sizeof fl_jet);
+    fm1_in.notes = 0;
+    while (midi_in_take(&pkt, 0))
+        ;
+    while (host_midi_out(&pkt))
+        ;
     host_boot();
     host_frame();
 }
 
-static void press_save(void)
+static void stored(void)
 {
-    host_press(B_SAVE, 1);
-    host_frame();
-    host_press(B_SAVE, 0);
-    host_frame();
-}
-
-static void persistence(void)
-{
-    host_nor_erase();                                   /* a fresh unit (the widest screen above held SAVE too) */
-    host_turn(EN_K1, 5 - knob[0]);
-    host_turn(EN_K2, -7 - knob[1]);
-    host_frame();
+    uint32_t k;
+    host_nor_erase();
     power_cycle();
-    check("not saved: power-on starts at zero", knob[0] == 0 && knob[1] == 0);
-    host_turn(EN_K1, 5);
-    host_turn(EN_K2, -7);
+    check("a fresh unit: F1, defaults", dat.cur == 0u && prm[P_NOISE] == 70u && prm[P_VOICES] == 8u);
+    prm[P_TIME] = 77;
+    prm[P_PRESS] = 66;
+    prm[P_VOICES] = 5;                           /* a setting */
+    tap(B_SAVE);
+    host_turn(EN_PRESET, 2);                     /* U03 */
+    host_turn(EN_K3, 1);                         /* clear the name */
     host_frame();
-    press_save();
-    check("SAVE: stored, SAVED shown", saved == 1 && host_erases > 0u);
+    for (k = 0; k < 4u; k++) {                   /* "MINE": M I N E */
+        static const char W[] = "MINE";
+        host_turn(EN_K2, (int32_t)name_idx(W[k]));
+        host_frame();
+        host_turn(EN_K1, 1);                     /* (the cursor is read before the letter: a frame each) */
+        host_frame();
+    }
+    host_png("build/shots/save_named.png");
+    tap(B_SAVE);
+    if (!(ui.saved == 1 && dat.cur == NFACT + 2u && strstr(ui.msg, "U03 MINE")))
+        printf("  (saved %d, preset %u, \"%s\")\n", ui.saved, dat.cur, ui.msg);
+    check("SAVE: stored into U03, SAVED shown", ui.saved == 1 && dat.cur == NFACT + 2u && strstr(ui.msg, "U03 MINE") != 0);
     host_png("build/shots/saved.png");
     power_cycle();
-    check("power-on: the saved values back", knob[0] == 5 && knob[1] == -7 && knob[2] == 0);
-    host_turn(EN_K1, 1);
-    host_frame();
-    check("a knob turned after SAVE: SAVED gone", saved == 0);
-    {   /* the unit ran another firmware since: its record in the same slot must read as empty */
-        int32_t other[4] = {111, 222, 333, 444};
+    {
+        char b[24];
+        preset_name(b, dat.cur);
+        check("power-on: U03 MINE back, its sound and the settings", dat.cur == NFACT + 2u && prm[P_TIME] == 77u &&
+                                                                          prm[P_PRESS] == 66u && prm[P_VOICES] == 5u &&
+                                                                          !strcmp(b, "U03 MINE"));
+    }
+    {   /* another firmware's records in the same slots: read as empty */
+        uint8_t other[64];
+        memset(other, 7, sizeof other);
         host_nor_erase();
         store_save(0, 0x12345678u, other, sizeof other);
+        store_save(1, 0x12345678u, other, sizeof other);
         power_cycle();
-        check("another app's record: ignored (zeros)", knob[0] == 0 && knob[3] == 0);
+        check("another app's records: ignored (F1, defaults)", dat.cur == 0u && prm[P_VOICES] == 8u && !user_used(0));
     }
-    {   /* a record of ours with values out of range (an older version, a bug): clamped */
-        int32_t wild[4] = {5000, -5000, 1, 2};
-        store_save(0, APP_ID, wild, sizeof wild);
+    {   /* ours, damaged: every value out of range, a preset beyond the last */
+        set_rec_t r;
+        memset(&r, 0xEE, sizeof r);
+        r.ver = DATA_VER;
+        store_save(0, APP_ID, &r, sizeof r);
+        memset(dat.bank, 0, sizeof dat.bank);
+        dat.bank[0] = DATA_VER;
+        dat.bank[1] = NPRM;
+        bank_entry(0)[0] = 1;
+        memset(bank_entry(0) + 1, 0x01, NAME_N); /* an unprintable name */
+        memset(bank_entry(0) + 1 + NAME_N, 0xEE, NPRM);
+        store_save(1, APP_ID, dat.bank, sizeof dat.bank);
         power_cycle();
-        check("stored values out of range: clamped", knob[0] == 999 && knob[1] == -999 && knob[3] == 2);
+        check("damaged settings: defaults, F1", dat.cur == 0u && prm[P_VOICES] == 8u && prm[P_MCHAN] == 0u);
+        preset_load(NFACT);
+        check("damaged preset: its values at their defaults, its name spaces", prm[P_TIME] == PRM[P_TIME].def &&
+                                                                                 bank_entry(0)[1] == ' ');
+    }
+    {   /* an older bank, written with fewer parameters: those it lacks at their defaults */
+        uint8_t old[2u + NUSER * (1u + NAME_N + 10u)];
+        memset(old, 0, sizeof old);
+        old[0] = DATA_VER;
+        old[1] = 10;
+        old[2] = 1;
+        memcpy(&old[3], "OLD ONE     ", NAME_N);
+        old[3 + NAME_N + P_TIME] = 12;
+        old[3 + NAME_N + P_INPUT] = 99;           /* (beyond 10: never read) */
+        store_save(1, APP_ID, old, sizeof old);
+        host_nor_erase();
+        store_save(1, APP_ID, old, sizeof old);
+        power_cycle();
+        check("an older bank: U01 loads, the newer parameters at their defaults",
+              preset_load(NFACT) == 0 && prm[P_TIME] == 12u && prm[P_PRESS] == PRM[P_PRESS].def);
     }
     flash_ok = 0;
-    press_save();
-    check("no flash: SAVE fails visibly", saved == -1);
+    tap(B_SAVE);
+    tap(B_SAVE);
+    check("no flash: SAVE fails visibly", ui.saved == -1 && strstr(ui.msg, "FAILED") != 0);
     flash_ok = 1;
-    memset(knob, 0, sizeof knob);
-    saved = 0;
-    host_frame();
+    host_nor_erase();
+    power_cycle();
 }
 
 /* ---------------------------------------------------------------- sound --- */
-#define SECS 1u
-static int32_t buf[2u * FS * SECS];
-
-static double pitch(const int32_t *b, uint32_t frames)   /* rising zero crossings per second, left channel */
+static double pitch(const int32_t *b, uint32_t frames_n)   /* the period by autocorrelation (left), Hz */
 {
-    uint32_t i, n = 0, first = 0, last = 0;
-    for (i = 1; i < frames; i++)
-        if (b[2u * (i - 1u)] < 0 && b[2u * i] >= 0) {
-            if (!n)
-                first = i;
-            last = i;
-            n++;
+    static double x[FS];
+    uint32_t i, lag, best = 0, n = frames_n > FS ? FS : frames_n;
+    double bv = 0, prev = 0, r0 = 0;
+    int dipped = 0;
+    for (i = 0; i < n; i++)
+        x[i] = b[2u * i];
+    for (i = 0; i < n / 2u; i++)
+        r0 += x[i] * x[i];
+    for (lag = FS / 2000u; lag < FS / 40u; lag++) {   /* the first strong peak after the correlation dips */
+        double r = 0;
+        for (i = 0; i < n / 2u; i++)
+            r += x[i] * x[i + lag];
+        if (r < 0.3 * r0)                        /* (past the main lobe around lag 0) */
+            dipped = 1;
+        if (dipped && r > bv && r > 0.6 * r0 && prev < r) {
+            bv = r;
+            best = lag;
+        } else if (best && r < bv)
+            break;
+        prev = r;
+    }
+    if (!best)
+        return 0;
+    {   /* parabolic interpolation around the peak */
+        double rm = 0, rp = 0, d;
+        for (i = 0; i < n / 2u; i++) {
+            rm += x[i] * x[i + best - 1u];
+            rp += x[i] * x[i + best + 1u];
         }
-    return n > 1u ? (double)(n - 1u) * FS / (double)(last - first) : 0.0;
+        d = (rm - rp) / (2.0 * (rm - 2.0 * bv + rp));
+        return FS / ((double)best + d);
+    }
 }
 
-static int32_t peak(const int32_t *b, uint32_t frames)
+static int32_t peak(const int32_t *b, uint32_t frames_n)
 {
     int32_t m = 0;
     uint32_t i;
-    for (i = 0; i < 2u * frames; i++)
+    for (i = 0; i < 2u * frames_n; i++)
         m = abs(b[i]) > m ? abs(b[i]) : m;
     return m;
 }
 
-static int32_t max_step(const int32_t *b, uint32_t frames)   /* the largest jump between two samples: a click */
+static int32_t max_step(const int32_t *b, uint32_t frames_n)   /* the largest jump between two samples: a click */
 {
     int32_t m = 0;
     uint32_t i;
-    for (i = 1; i < frames; i++)
+    for (i = 1; i < frames_n; i++)
         m = abs(b[2u * i] - b[2u * (i - 1u)]) > m ? abs(b[2u * i] - b[2u * (i - 1u)]) : m;
     return m;
 }
 
-static int same_lr(const int32_t *b, uint32_t frames)
+/* a hard cut: the largest sample followed by 8 exact zeros (a voice stopped mid-sound, or a stolen voice not faded:
+ * the new one starts from silence, its bore empty, so a cut shows as a jump to exact zeros) */
+static int32_t cut(const int32_t *b, uint32_t frames_n)
 {
-    uint32_t i;
-    for (i = 0; i < frames; i++)
-        if (b[2u * i] != b[2u * i + 1u])
-            return 0;
-    return 1;
+    int32_t m = 0;
+    uint32_t i, k;
+    for (i = 0; i + 9u < frames_n; i++) {
+        int z = 1;
+        for (k = 1; k <= 8u && z; k++)
+            z = b[2u * (i + k)] == 0;
+        if (z && abs(b[2u * i]) > m)
+            m = abs(b[2u * i]);
+    }
+    return m;
 }
+
+static double cents(double f, double ref) { return 1200.0 * log2(f / ref); }
+
+static void quiet(void)                          /* every note off and the recorder silent */
+{
+    fm1_in.notes = 0;
+    host_midi(0xB0, 123, 0);
+    render(FS);
+    memset(rec_buf, 0, sizeof rec_buf);
+    render(CTL);
+}
+
+static int32_t steady_step;
 
 static void sound(void)
 {
     double f;
-    uint32_t pkt;
-    host_render(buf, 1024);
+    char m[96];
+    host_nor_erase();
+    power_cycle();
+    prm[P_WET] = 0;                              /* the flute alone (the recorder's echo tested below) */
+    render(1024);
     check("silence with nothing held", peak(buf, 1024) == 0);
 
-    fm1_in.notes = 1u;                                  /* key 0: F3, 174.61 Hz */
-    host_render(buf, FS / CTL * CTL);
-    f = pitch(buf, FS / CTL * CTL);
-    check("key F3: 174.6 Hz (+-0.5)", fabs(f - 174.61) < 0.5);
-    check("key F3: peak below the AMP ceiling, above -20 dB", peak(buf, FS / CTL * CTL) <= AMP && peak(buf, FS / CTL * CTL) > 3000);
-    check("key F3: the attack ramps (no click)", max_step(buf, 2048) < 600);
-    check("mono: left = right", same_lr(buf, FS / CTL * CTL));
-    fm1_in.notes = 1u | 1u << 12;                       /* F3 and F4 held: the lowest plays */
-    host_render(buf, 8192);
-    check("two keys: the lowest plays", fabs(pitch(buf + 2u * 4096u, 4096) - 174.61) < 2.0);
+    fm1_in.notes = 1u;                           /* key 0: F3, 174.61 Hz */
+    render(FS);
+    f = pitch(FR(FS / 2u), FS / 2u);
+    snprintf(m, sizeof m, "key F3: 174.6 Hz within 25 cents (%.2f Hz, %+.1f ct)", f, cents(f, 174.614));
+    check(m, fabs(cents(f, 174.614)) < 25.0);
+    snprintf(m, sizeof m, "key F3: a healthy level (peak %d)", peak(FR(FS / 2u), FS / 2u));
+    check(m, peak(FR(FS / 2u), FS / 2u) > 2000 && peak(FR(FS / 2u), FS / 2u) < 32767);
+    {   /* the jet table clips at +-1: a steady flute tone has steep edges of its own; a click is a step beyond them */
+        int32_t steady = max_step(FR(FS / 2u), FS / 2u);
+        snprintf(m, sizeof m, "key F3: the attack no steeper than the tone (%d, steady %d)", max_step(buf, 4096), steady);
+        check(m, max_step(buf, 4096) <= steady + steady / 8);
+        steady_step = steady;
+    }
+    {
+        uint32_t i, same = 1;
+        for (i = 0; i < FS; i++)
+            same &= buf[2u * i] == buf[2u * i + 1u];
+        check("mono until the grains' STEREO: left = right", same);
+    }
     fm1_in.notes = 0;
-    host_render(buf, 1024);
-    check("released: silent within 1024 frames, no click", peak(buf + 2u * 512u, 512) == 0 && max_step(buf, 1024) < 600);
+    render(FS / 2u);
+    check("released: silent within 0.5 s, the voice free", peak(FR(FS / 4u), FS / 4u) == 0 && fl.sounding == 0u);
+    check("released: no click (no step beyond the tone's)", max_step(buf, 2048) <= steady_step + steady_step / 8);
+    snprintf(m, sizeof m, "released: the tail fades to silence, not cut (%d)", cut(buf, FS / 2u));
+    check(m, cut(buf, FS / 2u) < 300);
 
-    host_midi(0x90, 69, 100);                           /* A4 over USB-MIDI */
-    host_render(buf, FS / CTL * CTL);
-    f = pitch(buf, FS / CTL * CTL);
-    check("MIDI A4: 440 Hz (+-1)", fabs(f - 440.0) < 1.0);
-    check("MIDI A4: shown as the last note", tone.last_midi == 69u);
-    host_midi(0x80, 60, 0);                             /* another note's off */
-    host_render(buf, 1024);
-    check("note-off of another note: A4 goes on", peak(buf + 2u * 512u, 512) > 3000);
-    host_midi(0x90, 69, 0);                             /* note-on velocity 0 = off */
-    host_render(buf, 1024);
-    check("note-on velocity 0: off", peak(buf + 2u * 512u, 512) == 0);
+    host_midi(0x90, 69, 100);                    /* A4 over USB-MIDI */
+    render(FS);
+    f = pitch(FR(FS / 2u), FS / 2u);
+    snprintf(m, sizeof m, "MIDI A4: 440 Hz within 25 cents (%.2f Hz, %+.1f ct)", f, cents(f, 440.0));
+    check(m, fabs(cents(f, 440.0)) < 25.0);
+    host_midi(0xE0, 0x7F, 0x7F);                 /* the bend fully up: + BEND RANGE (2) */
+    render(FS / 2u);
+    f = pitch(FR(FS / 4u), FS / 4u);
+    snprintf(m, sizeof m, "pitch bend up: +2 semitones (%.2f Hz, %+.1f ct)", f, cents(f, 493.883));
+    check(m, fabs(cents(f, 493.883)) < 30.0);
+    host_midi(0xE0, 0x00, 0x40);
+    host_midi(0x80, 60, 0);                      /* another note's off */
+    render(FS / 4u);
+    check("note-off of another note: A4 goes on", peak(FR(FS / 8u), FS / 8u) > 2000);
+    host_midi(0x90, 69, 0);                      /* note-on velocity 0 = off */
+    render(FS / 2u);
+    check("note-on velocity 0: off", peak(FR(FS / 4u), FS / 4u) == 0);
 
-    host_midi(0x91, 57, 100);                           /* any channel */
-    host_render(buf, 1024);
-    check("channel 2 plays too", peak(buf + 2u * 512u, 512) > 3000);
-    midi_in_overflow = 1;                               /* a broken stream: events lost */
-    host_render(buf, 1024);
-    check("MIDI ring overflow: every note released", peak(buf + 2u * 512u, 512) == 0 && !midi_in_overflow);
+    prm[P_MCHAN] = 3;                            /* channel 3 only */
+    host_midi(0x91, 57, 100);
+    render(FS / 4u);
+    check("MIDI channel 3: channel 2 is ignored", peak(buf, FS / 4u) == 0);
+    host_midi(0x92, 57, 100);
+    render(FS / 4u);
+    check("MIDI channel 3: channel 3 plays", peak(FR(FS / 8u), FS / 8u) > 2000);
+    prm[P_MCHAN] = 0;
+    midi_in_overflow = 1;                        /* a broken stream: events lost */
+    render(FS / 2u);
+    check("MIDI ring overflow: every note released", peak(FR(FS / 4u), FS / 4u) == 0 && !midi_in_overflow);
+    host_midi(0x90, 60, 100);
+    render(FS / 4u);
+    host_midi(0xB0, 123, 0);
+    render(FS / 2u);
+    check("CC 123: every note off", peak(FR(FS / 4u), FS / 4u) == 0);
+
+    tap(B_OCTUP);                                /* the octave: F3's key plays F4 */
+    fm1_in.notes = 1u;
+    render(FS);
+    f = pitch(FR(FS / 2u), FS / 2u);
+    snprintf(m, sizeof m, "OCT+: key 0 plays F4, 349.2 Hz (%.2f Hz)", f);
+    check(m, fabs(cents(f, 349.228)) < 25.0);
+    tap(B_OCTDN);
+    check("the octave at the press: the held key keeps F4", fabs(cents(pitch((render(FS / 2u), buf), FS / 2u), 349.228)) < 25.0);
+    fm1_in.notes = 0;
+    render(FS / 2u);
+
+    {   /* eight voices; a ninth note steals the oldest; VOICES 1 */
+        uint32_t k;
+        for (k = 0; k < 9u; k++)
+            host_midi(0x90, 60 + 2 * k, 100);
+        render(FS / 4u);
+        check("nine notes: eight voices sound", fl.sounding == 8u);
+        check("eight voices at once: no overflow (below the clip)", peak(buf, FS / 4u) <= 32767 && peak(buf, FS / 4u) > 3000);
+        quiet();
+        prm[P_VOICES] = 1;
+        host_midi(0x90, 60, 100);
+        host_midi(0x90, 64, 100);
+        render(FS / 4u);
+        check("VOICES 1: one voice", fl.sounding == 1u);
+        quiet();
+        {   /* a sounding voice stolen: faded over 2 ms, not cut (the old note's end and the new start, joined) */
+            static int32_t joined[2u * (1024u + FS / 2u)];
+            host_midi(0x90, 60, 100);
+            render(FS / 2u);
+            memcpy(joined, FR(FS / 2u - 1024u), sizeof(int32_t) * 2u * 1024u);
+            host_midi(0x90, 67, 100);
+            render(FS / 2u);
+            memcpy(joined + 2u * 1024u, buf, sizeof(int32_t) * FS);
+            snprintf(m, sizeof m, "VOICES 1, a steal: the old note faded out, not cut (%d)", cut(joined, 1024u + FS / 2u));
+            check(m, cut(joined, 1024u + FS / 2u) < 300);
+            check("VOICES 1, a steal: the new note speaks", peak(FR(FS / 4u), FS / 4u) > 2000);
+        }
+        quiet();
+        prm[P_VOICES] = 8;
+    }
 
     fm1_in.notes = 1u;
-    host_render(buf, 1024);
-    fm1_in.notes = 0;
+    render(1024);
     host_midi(0x90, 64, 100);
     app_audio_stop();
-    host_render(buf, 1024);
-    check("app_audio_stop: silent at once, the MIDI note forgotten", peak(buf, 1024) == 0);
+    render(1024);
+    check("app_audio_stop: silent at once, the notes forgotten", peak(buf, 1024) == 0);
+    fm1_in.notes = 0;
+    snd.stopped = 0;
+    render(FS / 4u);
+    host_midi(0x90, 64, 100);
+    render(FS / 4u);
+    check("after the stop: plays again", peak(FR(FS / 8u), FS / 8u) > 2000);
+    quiet();
+}
+
+/* the recorder: the delay at TIME, FREEZE looping, FEEDBACK repeating, DRY/WET */
+static void recorder(void)
+{
+    uint32_t d, i, first = 0;
+    prm[P_WET] = 100;                            /* the wet side only */
+    prm[P_FDBK] = 0;
+    prm[P_TIME] = 20;
+    d = REC_MIN_D + 20u * (REC_N - 2u * REC_MIN_D) / 100u;   /* 19 680 samples */
+    quiet();
+    host_midi(0x90, 69, 100);
+    render(4096);
+    host_midi(0x80, 69, 0);
+    render(FS);
+    for (i = 0; i < FS; i++)
+        if (abs(buf[2u * i]) > 200) {
+            first = i;
+            break;
+        }
+    {
+        char m[80];
+        snprintf(m, sizeof m, "WET 100: the note comes back TIME later (%u, expected ~%u)", first + 4096u, d);
+        check(m, first + 4096u >= d && first + 4096u < d + 2000u);
+    }
+    check("WET 100: nothing dry before it", peak(buf, first ? first - 1u : 1u) <= 200);
+    render(FS);
+    check("FEEDBACK 0: one echo, then silence", peak(FR(FS / 2u), FS / 2u) == 0);
+
+    prm[P_FDBK] = 60;                            /* repeats */
+    quiet();
+    host_midi(0x90, 69, 100);
+    render(4096);
+    host_midi(0x80, 69, 0);
+    render(2u * d + 4096u);
+    check("FEEDBACK 60: a second repeat at 2 x TIME", peak(FR(2u * d - 4096u), 4096) > 300);
+    prm[P_FDBK] = 100;
+    render(FS * 2u);
+    check("FEEDBACK 100: bounded by the limiter", peak(buf, FS * 2u) < 32767);
+    prm[P_FDBK] = 0;
+
+    quiet();                                     /* FREEZE: a note recorded, frozen, loops after the flute stops */
+    prm[P_TIME] = 0;
+    prm[P_SIZE] = 50;                            /* ~107 ms */
+    host_midi(0x90, 69, 100);
+    render(FS / 2u);
+    rec.freeze = 1;
+    host_midi(0x80, 69, 0);
+    render(FS);
+    check("FREEZE: the frozen buffer goes on looping after the release", peak(FR(FS / 2u), FS / 2u) > 2000);
+    check("FREEZE: the write head stays", rec.w_pub == rec.w);
+    {
+        uint32_t w0 = rec.w;
+        render(FS / 4u);
+        check("FREEZE: nothing written", rec.w == w0);
+    }
+    rec.freeze = 0;
+    render(FS);
+    quiet();
+
+    prm[P_WET] = 50;                             /* DRY/WET at the middle: both, equal power (the echo later) */
+    prm[P_TIME] = 50;
+    host_midi(0x90, 69, 100);
+    render(FS / 4u);
+    {
+        int32_t half = peak(FR(FS / 8u), FS / 8u);
+        quiet();
+        prm[P_WET] = 0;
+        host_midi(0x90, 69, 100);
+        render(FS / 4u);
+        check("DRY/WET 50: the dry side at ~0.71 (equal power)",
+              half > 0 && fabs((double)half / peak(FR(FS / 8u), FS / 8u) - 0.7071) < 0.08);
+    }
+    quiet();
+}
+
+/* ---------------------------------------------------------------- MIDI --- */
+static void midi(void)
+{
+    uint32_t pkt, n, on = 0, s0;
     while (host_midi_out(&pkt))
         ;
-    midi_out(0x90, 60, 100);
-    check("midi_out: a USB-MIDI note-on packet", host_midi_out(&pkt) && pkt == (0x09u | 0x90u << 8 | 60u << 16 | 100u << 24));
+    fm1_in.notes = 1u << 7;                      /* C4 at octave 0 */
+    render(CTL);
+    for (n = 0; host_midi_out(&pkt); n++)
+        on |= pkt == (0x09u | 0x90u << 8 | 60u << 16 | 100u << 24);
+    check("a key: note-on C4 out over USB, velocity 100, channel 1", on);
+    fm1_in.notes = 0;
+    render(CTL);
+    on = 0;
+    while (host_midi_out(&pkt))
+        on |= ((pkt >> 8) & 0xF0u) == 0x80u && ((pkt >> 16) & 0x7Fu) == 60u;
+    check("released: its note-off", on);
+    host_midi(0x90, 62, 100);
+    render(CTL);
+    on = 0;
+    while (host_midi_out(&pkt))
+        on |= ((pkt >> 8) & 0xF0u) == 0x90u;
+    check("a note received is not echoed", !on);
+    quiet();
+
+    host_midi(0xB0, 22, 127);                    /* CC 22: TIME */
+    host_midi(0xB0, 80, 127);                    /* FREEZE */
+    host_midi(0xB0, 15, 0);                      /* EMBOUCHURE */
+    render(CTL);
+    check("CC in: TIME, FREEZE, EMBOUCHURE set", prm[P_TIME] == 100u && rec.freeze && prm[P_EMB] == 0u);
+    host_midi(0xB0, 80, 0);
+    render(CTL);
+    {
+        int sent = 0;
+        while (host_midi_out(&pkt))
+            sent |= ((pkt >> 8) & 0xF0u) == 0xB0u;
+        check("a CC received is not sent back", !sent);
+    }
+    host_midi(0xC0, 4, 0);                       /* program change 4: F5 SHIMMER */
+    render(CTL);
+    host_frame();
+    check("program change 4: F5 SHIMMER", dat.cur == 4u && prm[P_PITCH] == 36u);
+    host_midi(0xC0, 20, 0);                      /* an empty user slot */
+    render(CTL);
+    host_frame();
+    check("program change to an empty slot: not loaded", prm[P_PITCH] == 36u && strstr(ui.msg, "EMPTY") != 0);
+    host_midi(0xD0, 127, 0);                     /* channel aftertouch: more pressure, louder */
+    prm[P_WET] = 0;
+    host_midi(0x90, 67, 60);
+    render(FS / 2u);
+    {
+        int32_t p1 = peak(FR(FS / 4u), FS / 4u), p0;
+        quiet();
+        host_midi(0xD0, 0, 0);
+        host_midi(0x90, 67, 60);
+        render(FS / 2u);
+        p0 = peak(FR(FS / 4u), FS / 4u);
+        check("channel aftertouch: the breath stronger (the level changes)", p1 != p0 && p0 > 0);
+    }
+    quiet();
+
+    prm[P_SMODE] = 1;                            /* SEED KEYS: a note-on seeds */
+    s0 = rec.seeds;
+    host_midi(0x90, 60, 100);
+    render(CTL);
+    check("SEED KEYS: a note-on seeds a grain", rec.seeds == s0 + 1u);
+    quiet();
+    prm[P_SMODE] = 2;                            /* SEED CLOCK: 1/16 at 120 BPM: 8 a second */
+    prm[P_SDIV] = 2;
+    prm[P_TEMPO] = 120;
+    s0 = rec.seeds;
+    render(FS);
+    check("SEED CLOCK: 1/16 at 120 BPM, 8 seeds a second", rec.seeds - s0 >= 7u && rec.seeds - s0 <= 9u);
+    prm[P_SMODE] = 0;
+    s0 = rec.seeds;
+    render(FS / 2u);
+    check("SEED FREE: no seeds from the clock", rec.seeds == s0);
 }
 
 int main(void)
@@ -251,8 +817,12 @@ int main(void)
     if (system("mkdir -p build/shots"))
         return 1;
     screen();
-    persistence();
+    strip();
+    controls();
+    stored();
     sound();
+    recorder();
+    midi();
     puts(failed ? "APP TEST FAILED" : "app test passed");
     return failed ? 1 : 0;
 }

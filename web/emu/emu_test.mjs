@@ -36,8 +36,9 @@ const p = render(100);
 ok(p > 0.05 && p <= 0.5, `a key sounds (peak ${p.toFixed(3)})`);
 ok(leds()[14] === 1, "a key lights its LED");
 ex.web_keys(0);
-render(20);
-ok(render(20) === 0 && leds()[14] === 0, "released: silent, LED dark");
+render(400);                                 // Wavegrains: the flute's tail (~0.25 s) and the recorder's echo (F1: TIME
+                                             // 0.44 s, no feedback) die out first (~1.2 s)
+ok(render(20) === 0 && leds()[14] === 0, "released: silent once the tail and the echo are over, LED dark");
 
 ex.web_buttons(1 << 10);                     // PLAY
 render(20);
@@ -52,8 +53,8 @@ ok(ex.web_screen_draws() > draws, "a knob turned redraws");
 ex.web_midi(0x90, 69, 100);
 ok(render(50) > 0.05, "MIDI note-on sounds");
 ex.web_midi(0x80, 69, 0);
-render(10);
-ok(render(20) === 0, "MIDI note-off: silent");
+render(400);                                 // (the tail and the echo, as above)
+ok(render(20) === 0, "MIDI note-off: silent once the tail and the echo are over");
 
 const t0 = performance.now();
 ex.web_keys(1);

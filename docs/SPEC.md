@@ -1,6 +1,6 @@
 # Wavegrains: specification
 
-Version 0.1 (skeleton) · R. Luke DuBois
+Version 0.1 (skeleton: milestone 1 built 2026-12-05) · R. Luke DuBois
 
 ## What it is
 
@@ -70,7 +70,7 @@ buttons; KNOB 1..4 always edit the four parameters of the page on screen.
 | --- | --- | --- | --- | --- |
 | GRAINS (home) | TIME | SIZE | PITCH | DENSITY |
 | GRAINS 2 | SHAPE | FEEDBACK | DRY/WET | STEREO |
-| RANDOM | TIME RND | SIZE RND | PITCH RND | SHAPE RND |
+| RANDOM | TIME (random amount) | SIZE | PITCH | SHAPE |
 | SEED | MODE (FREE / KEYS / CLOCK) | DIVISION | KEY PITCH | INPUT |
 | FLUTE | PRESSURE | EMBOUCHURE | NOISE | VELOCITY |
 | BORE | JET REFL | END REFL | DAMP | AT DEPTH |
@@ -89,23 +89,28 @@ screen, redrawn only on change; the buffer strip by columns).
 
 ### GRAINS (home), GRAINS 2, RANDOM
 
-- Top bar: WAVEGRAINS (large font), the preset (`F1 BREATHY` / `U03 NAME`, `*` if changed), the quality mode.
-- **The buffer strip** (full width, ~80 px high): the recorder's buffer as a min / max waveform per column, the write
-  head as a vertical line (still, in the accent colour, while frozen), every live grain as a marker at its read
-  position with its width = its size, and the TIME window (the region TIME and TIME RND reach) shaded.
+- Top bar: WAVEGRAINS (medium font: the large one would leave no room), the preset (`F1 BREATHY` / `U03 NAME`,
+  `*` if changed; `NEW` after INIT). A page bar below: the page and its number (`GRAINS 1/12`), FROZEN, the quality.
+- **The buffer strip** (full width, 78 px high): the recorder's buffer as one column per 410 samples, its peak on a
+  square-root scale (the shape of the notes), the write head as a vertical ACCENT line (still while frozen), the read
+  head as ticks, a frozen loop's window shaded. Drawn by columns: only those that changed (~2 a frame). Every live
+  grain as a marker at its read position (milestone 3).
 - The page's four values as labelled bars (KNOB 1..4).
-- Status line: FREEZE, SEED mode, ARP, HOLD, clock (INT / EXT), the voices sounding as 8 dots, octave, grains alive,
-  CPU (the audio ISR's share, red over 80 %).
+- Status row: FREEZE, HOLD, ARP, the voices (`V 3/8`: sounding / VOICES), the octave. Load row: CPU (the audio
+  ISR's share, red over 80 %), `SEED FREE / KEYS / CLOCK` (lit a moment per seed), the clock (INT / RUN / EXT), the
+  output's meter. Parameters not audible yet are drawn DIM, and the page's hint says `DIM: SOON`.
 - At power-on the footer shows `WAVEGRAINS v0.1` for 3 s; then hints, or for 2 s what just happened.
 
 ### The other pages
 
-The page name, its four values as labelled bars with their units ("EMBOUCHURE 0.32", "ATTACK 120 MS", "DIVISION
-1/16T"), the status line and a small buffer strip at the top so the grains stay visible.
+The page bar, a small buffer strip (28 px) so the recorder stays visible, the four values as labelled bars with their
+units ("EMBOUCHURE 0.31", "ATTACK 120 MS", "DIVISION 1/16T"; centred bars for PITCH, DENSITY, TUNE), the status and
+load rows. FX shows `EFFECTS: SOON`.
 
 ### SAVE
 
-The target slot, the name (12 characters: space A..Y 0..9 - .) with its cursor, the hints.
+The target slot (`INTO U03 EMPTY` / `REPLACES U03 NAME`), the name (12 characters: space A..Z 0..9 - .; drawn in the
+medium font, which has Z) in cells with its cursor, the hints. It starts from the current preset's name.
 
 ## Sound
 
@@ -121,33 +126,44 @@ A port of STK `Flute::tick`, per voice:
   through the jet delay (length = EMBOUCHURE × the bore delay), `JetTable` (x³ − x, clipped to ±1), DC-blocked
   (`PoleZero`), + END REFL × the filtered bore output, into the bore delay (`DelayL`, linear interpolation, its length
   from the note's frequency and the bend);
-- out: the bore delay's output × 0.3 (STK's scaling), × the voice's level.
+- out: the bore delay's output × 0.3 (STK's scaling), × velocity / 127 (STK's output gain).
+- **Release** (found in the build): with JET REFL + END REFL = 1 STK's loop gain stays ~1 once the breath stops (the
+  jet table's slope is −1 at 0), so a low note rang on for seconds. While released, the bore loses 0.99896 a sample
+  (applied once a pass round the loop): every note dies −80 dB ~0.2 s after its breath.
+- **Tuning** (measured on the host): STK's tuning runs sharp (~+45 cents in the middle at the defaults, more low
+  down); a fitted correction keeps E3..C6 within ~7 cents (G3 −14). EMBOUCHURE moves it (~+5 cents per 0.01 less jet);
+  TUNE corrects.
+- **Register:** EMBOUCHURE decides it as on a real flute: 0.30..0.31 keeps E3..C6 on the fundamental; lower notes may
+  overblow to the twelfth (D#3 does at the default: below a real flute's range; less PRESSURE helps). A flute note
+  takes ~0.2..0.4 s to speak (the jet's oscillation builds up from the breath noise).
 
 Parameters (knob 0..1 mapped onto the range; defaults are STK's where it has them):
 
 | Parameter | Range | Default | STK |
 | --- | --- | --- | --- |
-| PRESSURE | 0..1.2 | 0.9 | `startBlowing` amplitude |
-| EMBOUCHURE | jet delay 0.05..0.6 of the bore | 0.32 | `setJetDelay` (control 2) |
+| PRESSURE | 0..2 (the breath envelope's peak) | 1.62 | `maxPressure_` (STK: 1.3 / 0.8 at full amplitude) |
+| EMBOUCHURE | jet delay 0.05..0.60 of the bore | 0.31 (register, above) | `setJetDelay` (control 2) |
 | NOISE | 0..0.4 | 0.15 | `noiseGain` (control 4) |
-| VELOCITY | velocity → pressure 0..100 % | 50 % | — |
+| VELOCITY | velocity's share of the pressure: × (1 + 0.5 × VELOCITY × (vel − 100) / 100) | 50 % | — |
 | JET REFL | 0..1 | 0.5 | `setJetReflection` |
 | END REFL | 0..1 | 0.5 | `setEndReflection` |
-| DAMP | loop filter pole 0..0.95 | 0.7 | `filter_.setPole(0.7 − …)` |
+| DAMP | loop filter pole 0..0.95 | 0.65 | `filter_.setPole(0.7 − 0.1 × 22050 / FS)` |
 | AT DEPTH | aftertouch → pressure 0..+0.5 | 0.25 | — |
-| ATTACK / DECAY | 1 ms..5 s | 5 ms / 10 ms | `adsr_` |
-| SUSTAIN | 0..1 | 1 | |
+| ATTACK / DECAY | 1 ms..5 s (linear, STK's ADSR) | 5 ms / 10 ms | `adsr_` |
+| SUSTAIN | 0..1 of the peak | 0.8 | |
 | RELEASE | 1 ms..8 s | 10 ms | |
-| VIB RATE | 0.1..12 Hz | 5.9 Hz | control 11 |
-| VIB DEPTH | 0..0.1 of the breath | 0.02 | control 1 |
+| VIB RATE | 0.1..12 Hz (exponential) | 5.9 Hz | control 11 |
+| VIB DEPTH | 0..0.4 of the breath (+ 0.2 with the mod wheel) | 0.05 | control 1 (`vibratoGain_`) |
 | VIB DELAY | 0..2 s fade-in | 0 | — |
 | TUNE | ±100 cents | 0 | |
 | BEND RANGE | 0..12 semitones | 2 | |
 | VOICES | 1..8 | 8 | |
 
-- Voice allocation: a free voice, or the oldest. A voice ends (and costs nothing) when its envelope has released and
-  its output has stayed below −90 dB for 50 ms. A stolen voice ramps out over 2 ms first.
-- Delay lines sized for the lowest note playable (MIDI 24 with the bend, ~1400 samples a voice), in the pool.
+- Voice allocation: a free voice, or the oldest. A voice ends (and costs nothing) when its breath has released and
+  its output has stayed below −80 dB for 50 ms. A stolen voice fades out over 2 ms first. Only a note new this block
+  takes a voice: a held note that lost its voice to a newer one stays silent (found in the build: with VOICES 1 and
+  two notes held they stole the voice from each other every block and neither spoke).
+- Delay lines: the bore 2048, the jet 1024 samples a voice (MIDI 24 with the bend is the lowest), 96 KB of pool.
 - The 8 voices are summed (with the GLOBAL VOLUME, a soft clip above −6 dBFS) into the recorder and the dry path
   (mono; the grains make the stereo).
 
@@ -155,7 +171,9 @@ Parameters (knob 0..1 mapped onto the range; defaults are STK's where it has the
 
 - **Recorder:** the flute's mix into a circular buffer, always writing unless FREEZE. INPUT is the recording gain
   (Beads' input level).
-- **Quality** (ALGORITHM), the buffer in the pool (~280 KB; lengths approximate, settled by the code):
+- **The skeleton's buffer:** 98 400 16-bit mono samples (2.23 s, 192 KB of pool: 28 KB of the pool is left after
+  the flute's lines), the HI mode only.
+- **Quality** (ALGORITHM; milestone 4: the lengths follow from the pool left then):
 
   | Mode | Stored as | Length | Character |
   | --- | --- | --- | --- |
@@ -168,8 +186,7 @@ Parameters (knob 0..1 mapped onto the range; defaults are STK's where it has the
 - **Grains:** up to 16 at once (measured; more if the budget allows), each reading the buffer with its own position,
   size, pitch (resampling, linear interpolation), envelope and pan.
   - TIME: how far back from the write head a grain starts (0..the whole buffer); TIME RND randomizes it.
-  - SIZE: 10 ms..the buffer's length / 2 (exponential); negative half reverses grains as in Beads (SIZE below its
-    centre = backwards); SIZE RND randomizes it.
+  - SIZE: 10 ms..~1.08 s (exponential); SIZE RND randomizes it. (Reversed grains: an open question.)
   - PITCH: −24..+24 semitones (detents on semitones); PITCH RND randomizes it.
   - SHAPE: the grain envelope, from a sharp rectangle via a smooth bell to a reversed ramp (Beads' range); SHAPE RND.
   - DENSITY: centre = no free-running grains; clockwise more grains at a regular rate, counter-clockwise more at
@@ -207,6 +224,9 @@ Parameters (knob 0..1 mapped onto the range; defaults are STK's where it has the
   SCATTER, DELAY), 32 user presets U01..U32 (~150 B each: several per 4 KB record, a version byte per record, damaged
   or older values clamped to their ranges).
 - The buffer's audio is not stored.
+- SAVE stores the preset and the settings together (two records: slot 0 the settings, slot 1 the 32 user presets
+  with the parameter count they were written with, so an older bank reads with the newer parameters at their
+  defaults). An empty user slot is shown while browsing but not loaded.
 
 ## MIDI
 
@@ -250,6 +270,11 @@ Parameters (knob 0..1 mapped onto the range; defaults are STK's where it has the
 ## Open questions
 
 - The CC numbers above are a proposal (siblings' numbers where shared); to confirm before v1.0.
+- Reversed grains (Beads plays grains backwards on part of its SIZE range?): to decide in milestone 3.
+- The level: one voice peaks ~−19 dBFS before MASTER (8 voices fit under the soft clip); to tune by ear on the unit.
+- The low register: notes below E3 may overblow (above); a note-dependent EMBOUCHURE or PRESSURE could extend it.
+- The `fl_` prefix of flute.c shares its first letters with the platform's flash driver (`fl_write`, `fl_far`): no
+  clash, but a rename (`flu_`) would read better.
 - The grain count (16) and the voice count (8) at full load: measured in the emulator, then CPU on the unit; if too
   heavy, fewer grains first, then fewer voices.
 - A manual SEED trigger (Beads' button): no button is free; KEYS mode covers it. Perhaps a key combination later.
@@ -266,11 +291,15 @@ Parameters (knob 0..1 mapped onto the range; defaults are STK's where it has the
 
 Each can be tested on the host and heard in the emulator.
 
-1. **Skeleton:** every control and page wired (values on screen, CCs in / out, SOON where not built), the buffer strip
-   drawn from a live recorder, one flute voice (the STK model, basic), the recorder and a plain dry/wet path, the
-   settings and preset records with defaults, `app_audio_stop`. Tests, screenshots, budgets.
-2. **The flute:** the full STK port, 8 voices, breath envelope, vibrato, velocity, aftertouch, bend, voice stealing;
-   compared against STK's own `Flute` compiled on the host (reference output in the tests).
+1. **Skeleton** (built 2026-12-05; host tests and the emulator only, never run on an FM-1): every control and page
+   wired (values on screen, CCs in / out, DIM / SOON where not built), the buffer strip drawn from the live recorder,
+   the recorder with Beads' delay mode, FREEZE, FEEDBACK, INPUT and DRY/WET, the settings and preset records (8
+   factory sounds as first sketches, 32 user slots, the SAVE screen), `app_audio_stop`. More than planned, since the
+   code was at hand: the flute already runs 8 voices with the breath envelope, vibrato, velocity, aftertouch, bend
+   and stealing; the arpeggiator, hold, the transport, MIDI clock and both seed modes (counted, not yet sounding)
+   came from Blue Vocoder's seq.c.
+2. **The flute:** compared against STK's own `Flute` compiled on the host (reference output in the tests), the
+   tuning and the low register refined, the levels; CPU measured on the unit.
 3. **The grains:** TIME / SIZE / PITCH / SHAPE / DENSITY, the randomization, stereo, FREEZE, the buffer strip's grain
    markers; CPU measured.
 4. **Beads' rest:** FEEDBACK with its limiter, DRY/WET, the quality modes (HI, MID, LO-FI, TAPE), delay mode.

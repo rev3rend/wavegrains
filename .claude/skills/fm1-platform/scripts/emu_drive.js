@@ -10,14 +10,31 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const [url, out = 'build/emu_shots'] = process.argv.slice(2);
-const STEPS = [
+const STEPS = [                                            // Wavegrains (docs/SPEC.md): every page, the strip, SAVE
   ['shot', 'boot'],
-  ['knob', 'KNOB 1', 3],
-  ['knob', 'KNOB 4', -2],
-  ['shot', 'knobs'],
-  ['button', 'PLAY', 600],
-  ['key', 'z', 600],
-  ['wait', 300],
+  ['key', 'z', 1200],                                      // F3 for 1.2 s: the flute into the recorder
+  ['key', 'c', 900],
+  ['shot', 'grains_played'],
+  ['button', 'REC', 200],                                  // FREEZE
+  ['wait', 600],
+  ['shot', 'frozen'],
+  ['button', 'REC', 200],
+  ['knob', 'KNOB 1', 5],                                   // TIME
+  ['shot', 'time_turned'],
+  ['button', 'HOME', 200], ['shot', 'grains2'],
+  ['button', 'HOME', 200], ['shot', 'random'],
+  ['button', 'SCL', 200], ['shot', 'seed'],
+  ['button', 'EDIT', 200], ['shot', 'flute'],
+  ['button', 'EDIT', 200], ['shot', 'bore'],
+  ['button', 'ENV', 200], ['shot', 'breath'],
+  ['button', 'LFO', 200], ['shot', 'vibrato'],
+  ['button', 'FX', 200], ['shot', 'fx'],
+  ['button', 'GLO', 200], ['shot', 'global'],
+  ['button', 'GLO', 200], ['shot', 'midi'],
+  ['knob', 'PRESETS', 2], ['shot', 'preset_f3'],
+  ['button', 'SAVE', 200], ['shot', 'save_screen'],
+  ['button', 'PLAY', 200],                                 // cancels the SAVE screen
+  ['button', 'HOME', 200],
   ['shot', 'after'],
 ];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
