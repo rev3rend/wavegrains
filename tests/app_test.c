@@ -1183,6 +1183,210 @@ static void quality(void)
     quiet();
 }
 
+/* timing (milestone 5): hold, the arpeggiator, the transport, MIDI clock in and out */
+static uint32_t voices_gated(void)
+{
+    uint32_t k, n = 0;
+    for (k = 0; k < NV; k++)
+        n += fl_gate(&fl.v[k]) && !fl.v[k].next;
+    return n;
+}
+
+static uint32_t count_out(uint32_t status)       /* messages of a status MIDI out sent (drains the queue) */
+{
+    uint32_t pkt, n = 0;
+    while (host_midi_out(&pkt))
+        n += ((pkt >> 8) & 0xFFu) == status;
+    return n;
+}
+
+static uint32_t arp_steps(uint32_t blocks, int32_t *notes, uint32_t max, uint32_t *first, uint32_t *last, uint32_t *maxv)
+{
+    uint32_t i, steps = 0;
+    int32_t prev = -1;
+    for (i = 0; i < blocks; i++) {
+        host_render(buf, CTL);
+        if (arp.note_pub >= 0 && arp.note_pub != prev) {
+            if (steps < max)
+                notes[steps] = arp.note_pub;
+            if (!steps && first)
+                *first = i;
+            if (last)
+                *last = i;
+            steps++;
+        }
+        prev = arp.note_pub;
+        if (maxv)
+            *maxv = voices_gated() > *maxv ? voices_gated() : *maxv;
+    }
+    return steps;
+}
+
+static void timing(void)
+{
+    uint32_t i, steps, first = 0, last = 0, maxv = 0, pkt, ons;
+    int32_t notes[12] = {0};
+    char m[120];
+    host_nor_erase();
+    power_cycle();
+    prm[P_WET] = 0;
+    goto_page(PG_GRAINS);
+    tap(B_SEQ);                                  /* hold */
+    check("SEQ: hold on, its LED lit", arp.hold && host_led[panel.btn[B_SEQ]]);
+    fm1_in.notes = 1u | 1u << 4;
+    render(4096);
+    fm1_in.notes = 0;
+    render(FS / 2u);
+    check("hold: the keys let go, the chord still gated", voices_gated() == 2u);
+    fm1_in.notes = 1u << 7;                      /* a new chord after every key was up: replaces */
+    render(4096);
+    fm1_in.notes = 0;
+    render(4096);
+    {
+        uint32_t k, c4 = 0;
+        for (k = 0; k < NV; k++)
+            c4 |= fl_gate(&fl.v[k]) && fl.v[k].note == 60u;
+        check("hold: a new chord replaces the held one (C4 alone)", voices_gated() == 1u && c4);
+    }
+    tap(B_SEQ);
+    render(FS);
+    check("SEQ again: hold off, the notes released", !arp.hold && voices_gated() == 0u);
+    host_midi(0xB0, 64, 127);                    /* the sustain pedal */
+    fm1_in.notes = 1u;
+    render(4096);
+    fm1_in.notes = 0;
+    render(FS / 4u);
+    check("CC 64 down: the note let go keeps sounding", voices_gated() == 1u);
+    host_midi(0xB0, 64, 0);
+    render(FS / 2u);
+    check("CC 64 up: released", voices_gated() == 0u);
+
+    prm[P_TEMPO] = 120;                          /* 1/16 at 120 BPM: 5512.5 samples a step */
+    prm[P_ARPRATE] = 3;
+    prm[P_ARPMODE] = 0;
+    prm[P_ARPOCT] = 0;
+    tap(B_ARP);
+    check("ARP tapped: the arp on, its LED lit", arp.on && host_led[panel.btn[B_ARP]]);
+    while (host_midi_out(&pkt))
+        ;
+    fm1_in.notes = 1u | 1u << 4 | 1u << 7;       /* F3, A3, C4 */
+    steps = arp_steps(2u * FS / CTL, notes, 12, &first, &last, &maxv);
+    check("arp: one note at a time", maxv == 1u);
+    check("arp UP: F3, A3, C4, F3 ...", steps >= 4u && notes[0] == 53 && notes[1] == 57 && notes[2] == 60 && notes[3] == 53);
+    {
+        double per = steps > 1u ? (double)(last - first) * CTL / (steps - 1u) : 0;
+        snprintf(m, sizeof m, "arp at 120 BPM, 1/16: a step every ~5512 samples (%.1f, +-1 block)", per);
+        check(m, fabs(per - 5512.5) < CTL);
+    }
+    ons = count_out(0x90);
+    snprintf(m, sizeof m, "arp: its notes out over USB-MIDI (%u note-ons for %u steps)", ons, steps);
+    check(m, ons >= steps - 1u && ons <= steps + 1u);
+    prm[P_ARPMODE] = 1;                          /* DOWN */
+    fm1_in.notes = 0;
+    render(8192);
+    fm1_in.notes = 1u | 1u << 4 | 1u << 7;
+    steps = arp_steps(FS / CTL, notes, 12, 0, 0, 0);
+    check("arp DOWN: C4, A3, F3", steps >= 3u && notes[0] == 60 && notes[1] == 57 && notes[2] == 53);
+    prm[P_ARPMODE] = 0;                          /* UP over 2 octaves: F3 A3 C4 F4 A4 C5 */
+    prm[P_ARPOCT] = 1;
+    fm1_in.notes = 0;
+    render(8192);
+    fm1_in.notes = 1u | 1u << 4 | 1u << 7;
+    steps = arp_steps(FS / CTL + FS / CTL / 2u, notes, 12, 0, 0, 0);
+    check("arp OCTAVES 2: F3 A3 C4 F4 A4 C5", steps >= 6u && notes[3] == 65 && notes[4] == 69 && notes[5] == 72);
+    prm[P_ARPOCT] = 0;
+    fm1_in.notes = 0;
+    tap(B_ARP);
+    render(FS);
+    check("ARP again: off, nothing gated", !arp.on && voices_gated() == 0u);
+
+    /* the transport: PLAY, MIDI Start, clock (24 a quarter: 48 a second at 120 BPM), Stop */
+    while (host_midi_out(&pkt))
+        ;
+    tap(B_PLAY);
+    render(FS);
+    {
+        uint32_t starts = 0, ticks = 0;
+        while (host_midi_out(&pkt)) {
+            starts += ((pkt >> 8) & 0xFFu) == 0xFAu;
+            ticks += ((pkt >> 8) & 0xFFu) == 0xF8u;
+        }
+        snprintf(m, sizeof m, "PLAY: MIDI Start, then 48 clocks a second at 120 BPM (%u, %u)", starts, ticks);
+        check(m, starts == 1u && ticks >= 47u && ticks <= 49u);
+    }
+    host_frame();
+    check("PLAY: its LED lit while it runs", host_led[panel.btn[B_PLAY]] && arp.run_pub);
+    tap(B_PLAY);
+    render(CTL);
+    check("PLAY again: MIDI Stop", count_out(0xFC) == 1u && !arp.run);
+    prm[P_CLKOUT] = 0;
+    tap(B_PLAY);
+    render(FS / 4u);
+    check("CLOCK OUT off: the transport runs, nothing sent", arp.run && count_out(0xF8) == 0u);
+    tap(B_PLAY);
+    render(CTL);
+    prm[P_CLKOUT] = 1;
+    while (host_midi_out(&pkt))
+        ;
+    {   /* a start puts the vibrato's cycle at its top */
+        fm1_in.notes = 1u;
+        render(4096);
+        tap(B_PLAY);
+        render(CTL);
+        check("PLAY (a start): the vibrato's cycle from its top", fl.vib_ph < 0.01f);
+        tap(B_PLAY);
+        fm1_in.notes = 0;
+        render(FS / 2u);
+    }
+
+    /* the clock's source */
+    prm[P_CLKSRC] = 0;                           /* INTERNAL */
+    for (i = 0; i < 4u; i++) {
+        host_midi(0xF8, 0, 0);
+        render(512);
+    }
+    check("CLOCK INTERNAL: an incoming clock ignored", !arp.ext);
+    prm[P_CLKSRC] = 2;                           /* AUTO */
+    for (i = 0; i < 4u; i++) {
+        host_midi(0xF8, 0, 0);
+        render(512);
+    }
+    check("CLOCK AUTO: an incoming clock followed", arp.ext);
+    render(FS);
+    check("CLOCK AUTO: let go 0.5 s after it stops", !arp.ext);
+    prm[P_CLKSRC] = 1;                           /* EXTERNAL: the arp steps on the incoming ticks only */
+    tap(B_ARP);
+    fm1_in.notes = 1u | 1u << 4 | 1u << 7;
+    render(FS / 2u);
+    check("CLOCK EXTERNAL, no clock: the arp waits", arp.note_pub < 0);
+    host_midi(0xFA, 0, 0);                       /* Start, then 24 ticks (6 a 1/16): 4 steps */
+    steps = 0;
+    {
+        int32_t prev = -1;
+        for (i = 0; i < 24u; i++) {
+            uint32_t b;
+            host_midi(0xF8, 0, 0);
+            for (b = 0; b < 16u; b++) {
+                host_render(buf, CTL);
+                if (arp.note_pub >= 0 && arp.note_pub != prev)
+                    notes[steps < 12u ? steps : 11u] = arp.note_pub, steps++;
+                prev = arp.note_pub;
+            }
+        }
+    }
+    snprintf(m, sizeof m, "CLOCK EXTERNAL: 24 ticks of MIDI clock step the 1/16 arp 4 times (%u: %d %d %d %d)", steps,
+             notes[0], notes[1], notes[2], notes[3]);
+    check(m, steps == 4u && notes[0] == 53 && notes[1] == 57 && notes[2] == 60 && notes[3] == 53);
+    host_midi(0xFC, 0, 0);                       /* Stop: the arp halts */
+    render(FS / 4u);
+    check("CLOCK EXTERNAL: MIDI Stop halts the arp", arp.note_pub < 0);
+    fm1_in.notes = 0;
+    tap(B_ARP);
+    prm[P_CLKSRC] = 2;
+    render(FS);
+    quiet();
+}
+
 /* ---------------------------------------------------------------- MIDI --- */
 static void midi(void)
 {
@@ -1274,6 +1478,7 @@ int main(void)
     recorder();
     chord();
     quality();
+    timing();
     midi();
     puts(failed ? "APP TEST FAILED" : "app test passed");
     return failed ? 1 : 0;

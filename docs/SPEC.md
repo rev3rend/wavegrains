@@ -396,7 +396,13 @@ Each can be tested on the host and heard in the emulator.
 4. **Beads' rest** (host part done 2026-12-06): FEEDBACK with its limiter, DRY/WET and the delay mode came with
    milestone 3; the quality modes (HI, MID, LO-FI, TAPE) now; and, asked for on the way, the author's gen~
    DISTORTION (FX 1) with its insert (FX 2: PRE GRAINS / POST). Left: heard and measured on the unit.
-5. **Time:** the clock, PLAY, MIDI clock in / out, the arpeggiator and hold, SEED KEYS / CLOCK.
+5. **Time** (done on the host 2026-12-06; the code came with the skeleton, from Blue Vocoder): tested now: hold (SEQ, a
+   new chord replacing the held one, CC 64), the arpeggiator (one note at a time, UP, DOWN, OCTAVES, 1/16 at 120 BPM =
+   5512.5 samples a step within a block, its notes out over USB-MIDI), the transport (PLAY: Start, 48 clocks a second
+   at 120 BPM, Stop; CLOCK OUT off), a start restarting the vibrato's cycle, the clock's source (INTERNAL ignores an
+   incoming clock, AUTO follows it and lets go 0.5 s after, EXTERNAL waits for it: 24 ticks step the 1/16 arp 4 times,
+   MIDI Stop halts it), SEED CLOCK and SEED KEYS (milestone 3). Three mutations (the arp's tick table, the clock out,
+   AUTO's timeout) each fail.
 6. **Presets:** the 8 factory sounds, 32 user slots, the SAVE screen, program change, revert, INIT.
 7. **MIDI and accessibility:** every CC, the screen reader (`sr.c`, `speak.c`), the SynthAccess JSON and its check.
 8. **Release:** v1.0, the GitHub Pages site (`web/make_site.py`, `pages.yml`): the browser emulator and the web
