@@ -52,7 +52,7 @@ buttons; KNOB 1..4 always edit the four parameters of the page on screen.
 | 27 keys on the CHORD page | hold | Set the grain chord instead of playing: a chord pressed after every key was up replaces it, keys added while held join it; C4 = 0, G4 = +7 (OCT− / OCT+ there move the keys by octaves, ±2, for higher or lower chord notes, instead of the
 flute's octave); turns the chord on. The flute's keys are silent there (MIDI notes still play) |
 | FX | press; again | DISTORTION, then PHASER, DELAY, FX SETUP (the inserts and modes), round |
-| GLO | press; again | GLOBAL page; again: MIDI page |
+| GLO | press; again | GLOBAL page; again: MIDI page; again: AUDIO page |
 | ARP | tap | Arpeggiator on / off |
 | ARP | hold ≥ 0.5 s | ARP page; with ARP held, PRESETS sets the tempo |
 | SEQ | press | Hold (latch) on / off: released keys keep sounding until hold is off or a new chord is played |
@@ -61,7 +61,7 @@ flute's octave); turns the chord on. The flute's keys are silent there (MIDI not
 | SAVE | tap | SAVE screen (below) |
 | SAVE | hold ≥ 0.5 s | INIT: a plain sound (as the defaults below), shown as NEW |
 | SAVE screen | PRESETS / KNOB 1..3 / SAVE | PRESETS: the user slot U01..U16. KNOB 1: the name's cursor, KNOB 2: its letter, KNOB 3: clear. SAVE stores; any other button cancels |
-| SELECT | turn | Next / previous page: GRAINS, GRAINS 2, RANDOM, SEED, CHORD, FLUTE, BORE, BREATH, VIBRATO, ARP, FX, GLOBAL, MIDI |
+| SELECT | turn | Next / previous page: GRAINS, GRAINS 2, RANDOM, SEED, CHORD, FLUTE, BORE, BREATH, VIBRATO, ARP, FX, GLOBAL, MIDI, AUDIO |
 | ALGORITHM | turn | Recorder quality: HI, MID, LO-FI, TAPE (below) |
 | PRESETS | turn | Browse presets F1..F16, U01..U16; loads on turn. With ARP held: the tempo 40..240 BPM |
 | KNOB 1..4 | turn | The four parameters of the page on screen |
@@ -87,6 +87,7 @@ flute's octave); turns the chord on. The flute's keys are silent there (MIDI not
 | FX SETUP | DIST INSERT (OFF / PRE GRAINS / POST) | PHASER (OFF / ON / UNIVIBE) | DELAY MODE (STEREO / PING-PONG) | DELAY SYNC (FREE, 1/32 .. 1/4.) |
 | GLOBAL | TUNE | BEND RANGE | VOLUME | VOICES (1..8) |
 | MIDI | CHANNEL (OMNI, 1..16) | CLOCK (INT / EXT / AUTO) | CLOCK OUT | MIDI OUT |
+| AUDIO | OUTPUT (INTERNAL / USB / BOTH) | SCREEN OUT (OFF / ON) | | |
 
 ## Screens
 
@@ -329,13 +330,15 @@ gen's `cycle` reads a cosine table.
 
 ### DELAY (FX 3; added 2026-12-07, Solinaesque's)
 
-A stereo echo: TIME 10..750 ms (exponential; a change glides, like tape, no click), or SYNC (FX SETUP: 1/32, 1/16T,
+A stereo echo: TIME 10..650 ms (exponential; a change glides, like tape, no click), or SYNC (FX SETUP: 1/32, 1/16T,
 1/16, 1/8T, 1/16., 1/8, 1/4T, 1/8., 1/4, 1/4. of the tempo: the internal one or the incoming MIDI clock's; limited to
-0.75 s), FEEDBACK 0..95 %, a one-pole low-pass in the loop (TONE: 0 % dark .. 100 % open), MIX added to the signal
+0.65 s), FEEDBACK 0..95 %, a one-pole low-pass in the loop (TONE: 0 % dark .. 100 % open), MIX added to the signal
 (0: off; the lines kept current). STEREO: each side its own line; PING-PONG: the input into the left line, each
 repeat crossing sides. It runs at 22.05 kHz between the recorder's 4-pole low-passes at 9 kHz (the author's choice,
 2026-12-07: ~0.75 s at half the rate rather than a shorter full-band delay or a smaller grain buffer), its lines int16
-in the pool (2 x 16 640 samples, 65 KB): every tail ends in exact silence. CCs: TIME 81, FEEDBACK 82, MIX 83, TONE 84,
+in the pool (2 x 14 336 samples, 56 KB): every tail ends in exact silence. (1.1, 2026-12-17: 0.75 -> 0.65 s, the
+author's choice of where the screen stream's 28.8 KB copy came from; TIME keeps its curve, its top 4 steps at 650 ms;
+no factory preset reaches it.) CCs: TIME 81, FEEDBACK 82, MIX 83, TONE 84,
 MODE 118, SYNC 119. Tested: the echo at TIME (within 2 samples), FEEDBACK's second echo at half, PING-PONG
 alternating, STEREO keeping sides, TONE darkening (−38 dB at 5 kHz after four repeats), SYNC 1/8 at 120 BPM = 250 ms,
 a tail ending in silence.
@@ -355,7 +358,8 @@ model overblows anyway) and TAPE's wow line moved from the pool to RAM; the pool
 
 ## What is stored
 
-- **Settings record:** GLOBAL and MIDI pages, the last preset, the quality mode, a version byte.
+- **Settings record:** GLOBAL, MIDI and AUDIO pages, the last preset, the quality mode, a version byte (AUDIO's two
+  values appended in 1.1: an older record leaves them at BOTH and OFF).
 - **Presets:** every sound parameter (the flute, breath, vibrato, grains, random, seed, chord, arp, quality, the
   effects) and a 12-char name. 16 factory presets in flash, 16 user presets U01..U16 (~150 B each: several per 4 KB
   record, a version byte per record, damaged or older values clamped to their ranges; until 2026-12-07 8 + 32, and an
@@ -422,6 +426,28 @@ model overblows anyway) and TAPE's wow line moved from the pool to RAM; the pool
   (`tools/fm1_install.py`, the web installer) find the unit by "FM-1" or "Felucca" in its name. The update loader keeps
   "Felucca Update". macOS may show a name it saw before for the same USB device until it forgets it. Tested
   (`tests/usb_desc_test.c`): the string as a host reads it, and the installers' filter matching it.
+
+## USB audio (1.1, 2026-12-17)
+
+The FM-1 is also a class-compliant USB audio input (Felucca's, `firmware/src/usb.c`): 4 channels, 16-bit, 44.1 kHz.
+
+- **Channels 1–2:** the mix at VOLUME, through the same soft clip, but before the MASTER pot (the pot sets the speaker
+  only). AUDIO's OUTPUT: INTERNAL (the speaker only; the stream sends silence), USB (the stream only; the speaker
+  silent), BOTH (the default).
+- **Channels 3–4:** with AUDIO's SCREEN OUT on, a copy of the screen at 6 frames a second (`firmware/src/scrout.c`,
+  [docs/SCREEN_STREAM.md](SCREEN_STREAM.md)); its palette is the theme's 16 colours. Off (the default): zeros. Never to
+  a speaker: it is full-scale data. In Max, [fm1screen](https://github.com/rev3rend/fm1screen)'s `fm1.screen~` shows
+  it. The screen's 28 800-byte copy is in the pool; to fit it the RAM / pool boundary moved (`firmware/app.ld`: RAM 50
+  -> 33 KiB) and the DELAY line got shorter (above).
+- AUDIO's footer shows `USB: RECORDING` while a computer records, `USB: RECORDING !n` after n glitches, `USB: NOT
+  RECORDING`, or `USB: MIDI ONLY` in the safe mode.
+- **MIDI ONLY:** HOME held 0.5 s within 3 s of power-on: the plain MIDI device (Felucca 1.0's descriptors) until
+  power-off, for a computer that does not get on with the audio function. (Later, HOME held reverts the preset, as
+  before.)
+- A flash write (a SAVE) stalls the chip and the stream for a moment.
+- Tested (`tests/app_test.c` usb_audio, `tests/usb_desc_test.c`, `tools/scrout_decode.py`): the stream sample for
+  sample against the codec, the MASTER pot, OUTPUT's three settings, glitch counts, the settings record old and new,
+  the safe mode, the descriptors at 4 and 2 channels, and the screen decoded from a capture.
 
 ## Accessibility (milestone 7, built 2026-12-06)
 

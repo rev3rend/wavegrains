@@ -16,8 +16,9 @@ MEMORY
 {
     XIP    (rx)  : ORIGIN = 0x02000120, LENGTH = 0x8DFBC
     RAMTEXT (rwx): ORIGIN = 0x01C00000, LENGTH = 0x6000
-    RAM    (rwx) : ORIGIN = 0x01C08000, LENGTH = 50K
-    POOL   (rw)  : ORIGIN = 0x01C14800, LENGTH = 0x5F800
+    RAM    (rwx) : ORIGIN = 0x01C08000, LENGTH = 33K   /* Wavegrains 1.1: 50 -> 33 KiB, the screen stream's copy
+                                                      * (scrout.c, 28.8 KB) in the pool */
+    POOL   (rw)  : ORIGIN = 0x01C10400, LENGTH = 0x63C00
     NOINIT (rw)  : ORIGIN = 0x01C7C000, LENGTH = 0x3D50
 }
 SECTIONS

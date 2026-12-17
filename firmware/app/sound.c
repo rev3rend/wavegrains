@@ -84,6 +84,28 @@ static FM1_FPU __attribute__((noinline)) void snd_mix(int32_t *q, uint32_t n)
     }
 }
 
+#if FELUCCA_UAC
+/* the USB audio stream (usb.c: Felucca's input, the FM-1 as a 16-bit source): the mix at VOLUME, before the MASTER
+ * pot, so the computer gets it whatever the pot does to the speaker (as Solinaesque); AUDIO's OUTPUT INTERNAL: silence.
+ * Channels 3-4 the screen (scrout.c), raw */
+#define USB_C FELUCCA_UAC_CH
+static int32_t snd_usb[USB_C * CTL];
+static __attribute__((noinline)) void snd_usb_tap(const int32_t *q, uint32_t n)
+{
+    uint32_t i;
+    int on = !snd.stopped && prm[P_OUTPUT] != OUT_INTERNAL;
+    for (i = 0; i < n; i++) {
+        snd_usb[USB_C * i] = on ? sat16(q[2u * i]) : 0;
+        snd_usb[USB_C * i + 1u] = on ? sat16(q[2u * i + 1u]) : 0;
+    }
+#if USB_C == 4 && FELUCCA_SCROUT
+    so_block(&snd_usb[2], USB_C, n);             /* channels 3-4: the screen, raw: not VOLUME, MASTER or OUTPUT; never
+                                                  * to a speaker (full-scale data) */
+#endif
+    uac_tap(snd_usb, n);
+}
+#endif
+
 static void snd_block(int32_t *out, uint32_t n)
 {
     uint32_t pkt, i;
@@ -105,6 +127,8 @@ static void snd_block(int32_t *out, uint32_t n)
 #endif
         rec_load(audio_cpu_q8);                  /* the grain cap follows the load (rec.c) */
     }
+    if (prm[P_OUTPUT] == OUT_USB)                /* AUDIO's OUTPUT USB: the speaker silent */
+        master = 0;
     seq_clock(n);
     snd_mix(q, n);
     for (i = 0; i < 2u * n; i++) {
@@ -113,4 +137,8 @@ static void snd_block(int32_t *out, uint32_t n)
         pk = IABS(s) > pk ? IABS(s) : pk;
     }
     snd.pk_acc = pk;
+#if FELUCCA_UAC
+    if (uac.feed)                                /* a host records (usb.c's ring): before the MASTER pot */
+        snd_usb_tap(q, n);
+#endif
 }

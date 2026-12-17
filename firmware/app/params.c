@@ -29,13 +29,15 @@ enum {
     P_PMODE,                                     /* FX SETUP: OFF / ON / UNIVIBE */
     P_ETIME, P_EFB, P_EMIX, P_ETONE,             /* DELAY: Solinaesque's stereo echo */
     P_EMODE, P_ESYNC,                            /* FX SETUP: STEREO / PING-PONG; FREE or a share of the tempo */
+    P_OUTPUT, P_SCROUT,                          /* AUDIO: where the sound goes; the screen on USB channels 3-4 */
     NPRM
 };
 /* how a value is shown (prm_text, ui.c) */
 enum { F_N01, F_ENUM, F_SEMI, F_CENT, F_HZ, F_MS, F_PCT, F_OCTN, F_BPM, F_MCH, F_DENS, F_SIZE, F_TIME, F_X2, F_JET,
        F_NOISE, F_POLE, F_X05, F_VDEP, F_SEC, F_ST, F_INT, F_SQ, F_MHZ, F_DB70, F_PRATE, F_PFB, F_ETIME };
 enum { PG_GRAINS, PG_GRAINS2, PG_RANDOM, PG_SEED, PG_CHORD, PG_FLUTE, PG_BORE, PG_BREATH, PG_VIB, PG_ARP, PG_FX,
-       PG_PHASER, PG_DELAY, PG_FXS, PG_GLO, PG_MIDI, NPAGES };
+       PG_PHASER, PG_DELAY, PG_FXS, PG_GLO, PG_MIDI, PG_AUDIO, NPAGES };
+enum { OUT_INTERNAL, OUT_USB, OUT_BOTH };   /* P_OUTPUT: the speaker, the USB audio input, both */
 #define PF_SOUND 1u              /* a preset's (the rest: the settings record) */
 
 static volatile uint8_t prm[NPRM];
@@ -58,6 +60,7 @@ static const char *const ONOFF_N[2] = {"OFF", "ON"};
 static const char *const DPOS_N[3] = {"OFF", "PRE GRAINS", "POST"};
 static const char *const PMODE_N[3] = {"OFF", "ON", "UNIVIBE"};
 static const char *const EMODE_N[2] = {"STEREO", "PING-PONG"};
+static const char *const OUTPUT_N[3] = {"INTERNAL", "USB", "BOTH"};
 static const char *const ESYNC_N[11] = {"FREE", "1/32", "1/16T", "1/16", "1/8T", "1/16.", "1/8", "1/4T", "1/8.", "1/4",
                                         "1/4."};
 static const uint8_t ESYNC_F24[11] = {0, 3, 4, 6, 8, 9, 12, 16, 18, 24, 36};   /* the time in 24ths of a quarter */
@@ -110,6 +113,8 @@ static const prm_t PRM[NPRM] = {
     [P_ETIME] = {"TIME", 0, 100, 75, F_ETIME, S, 0},   [P_EFB] = {"FEEDBACK", 0, 95, 30, F_PCT, S, 0},
     [P_EMIX] = {"MIX", 0, 100, 0, F_PCT, S, 0},        [P_ETONE] = {"TONE", 0, 100, 60, F_PCT, S, 0},
     [P_EMODE] = {"DELAY MODE", 0, 1, 0, F_ENUM, S, EMODE_N}, [P_ESYNC] = {"DELAY SYNC", 0, 10, 0, F_ENUM, S, ESYNC_N},
+    [P_OUTPUT] = {"OUTPUT", 0, 2, OUT_BOTH, F_ENUM, 0, OUTPUT_N},
+    [P_SCROUT] = {"SCREEN OUT", 0, 1, 0, F_ENUM, 0, ONOFF_N},
 };
 
 /* the grain chord's intervals (P_CH0..P_CH6): bit i = the interval i - 24 semitones, 7 bits a byte */
@@ -159,7 +164,7 @@ static void chord_clear(void)
 
 /* MIDI CC for each parameter (0: none), in and out: 0..127 onto the parameter's range (prm_from_cc / prm_to_cc).
  * docs/SPEC.md "MIDI": the ADSR 73 75 70 72, vibrato rate / depth 76 77 and the arp 102..106 as in the author's
- * other firmwares; the rest free numbers outside the 32..63 LSB block. GLOBAL and MIDI have none */
+ * other firmwares; the rest free numbers outside the 32..63 LSB block. GLOBAL, MIDI and AUDIO have none */
 static const uint8_t PRM_CC[NPRM] = {
     [P_TIME] = 22, [P_SIZE] = 23, [P_PITCH] = 24, [P_DENS] = 25,
     [P_SHAPE] = 26, [P_FDBK] = 27, [P_WET] = 28, [P_STEREO] = 29,
@@ -198,14 +203,15 @@ static uint32_t prm_to_cc(uint32_t id)           /* the parameter -> 0..127 (rou
 #define NONE 0xFFu
 static const char *const PAGE_NAME[NPAGES] = {"GRAINS", "GRAINS 2", "RANDOM", "SEED", "CHORD", "FLUTE", "BORE", "BREATH",
                                               "VIBRATO", "ARP", "DISTORTION", "PHASER", "DELAY", "FX SETUP", "GLOBAL",
-                                              "MIDI"};
+                                              "MIDI", "AUDIO"};
 static const uint8_t PAGE_KNOB[NPAGES][4] = {
     {P_TIME, P_SIZE, P_PITCH, P_DENS},      {P_SHAPE, P_FDBK, P_WET, P_STEREO},  {P_TRND, P_SRND, P_PRND, P_HRND},
     {P_SMODE, P_SDIV, P_KPITCH, P_INPUT},   {P_CHORD, NONE, NONE, NONE},        /* (CHORD: KNOB 2, 3 in ui.c) */         {P_PRESS, P_EMB, P_NOISE, P_VELS},   {P_JREFL, P_EREFL, P_DAMP, P_ATDEP},
     {P_ATK, P_DEC, P_SUS, P_REL},           {P_VRATE, P_VDEPTH, P_VDELAY, NONE},
     {P_ARPMODE, P_ARPRATE, P_ARPOCT, P_ARPGATE}, {P_DDRIVE, P_DSQUISH, P_DTONE, P_DOUT},
     {P_PDEPTH, P_PRATE, P_PFB, P_PDIFF},    {P_ETIME, P_EFB, P_EMIX, P_ETONE},   {P_DPOS, P_PMODE, P_EMODE, P_ESYNC},
-    {P_TUNE, P_BEND, P_VOL, P_VOICES},      {P_MCHAN, P_CLKSRC, P_CLKOUT, P_MIDIOUT}};
+    {P_TUNE, P_BEND, P_VOL, P_VOICES},      {P_MCHAN, P_CLKSRC, P_CLKOUT, P_MIDIOUT},
+    {P_OUTPUT, P_SCROUT, NONE, NONE}};
 #define GRAIN_PAGE(p) ((p) <= PG_RANDOM)   /* the pages with the big buffer strip */
 
 static void prm_defaults(void)

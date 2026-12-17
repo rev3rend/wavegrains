@@ -26,6 +26,9 @@ An 8-voice physical-model flute feeding a granular sampler, for the **M-VAVE FM-
 - **Accessibility:** speaks through the [fm1-reader](https://github.com/charlesvestal/fm1-reader) screen reader, and
   ships a MIDItoSpeech device file (`docs/synthaccess/Wavegrains.json`) for
   [synthaccess](https://github.com/IDMNYU/synthaccess)
+- **USB audio:** a 4-channel USB audio input: the sound on 1–2 (AUDIO page: OUTPUT INTERNAL / USB / BOTH), and with
+  SCREEN OUT on the screen itself on 3–4, for [fm1screen](https://github.com/rev3rend/fm1screen)'s `fm1.screen~` in
+  Max (docs/SCREEN_STREAM.md). HOME held at power-on: MIDI only
 - Shows up over USB as "Wavegrains FM-1"; the CPU load and a per-part profile on the GLOBAL page, and a grain cap
   that follows the load so the sound never breaks up
 

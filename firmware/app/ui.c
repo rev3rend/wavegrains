@@ -29,6 +29,8 @@
 #define FOOT_H 22
 #define MSG_MS 2000u
 #define HOLD_MS 500u             /* ARP, HOME, SAVE held this long: their held meaning */
+#define SAFE_WINDOW_MS 3000u     /* HOME pressed within this long after power-on and held (HOLD_MS): the safe mode, the
+                                  * plain USB MIDI device until power-off (usb.c usb_uac_switch; as Solinaesque) */
 #define SPLASH_MS 3000u          /* the version in the footer after power-on */
 
 typedef struct {
@@ -49,6 +51,7 @@ static struct {
     uint32_t msg_until;
     uint8_t msg_warn;
     uint32_t arp_t0, home_t0, save_t0;
+    uint32_t boot_ms;            /* fm1_ms at ui_init (the safe mode's window) */
     uint8_t arp_down, arp_long, home_down, home_long, save_down, save_long;
     uint8_t save_on, save_slot, save_cur;   /* the SAVE screen: open, its user slot (0..31), the name's cursor */
     char save_name[NAME_N + 1u];
@@ -75,6 +78,36 @@ static struct {
 
 /* ------------------------------------------------------------ helpers --- */
 static uint32_t sig_mix(uint32_t h, uint32_t v) { return (h ^ v) * 16777619u; }
+
+/* the USB audio stream's glitches since it started (usb.c: ring empty, ring full, a frame the host found empty): 0 is
+ * a clean stream */
+static uint32_t usb_glitches(void)
+{
+    static uint32_t starts = 0xFFFFFFFFu, base;
+    uint32_t all = uac.underruns + uac.overruns + uac.missed;
+    if (uac.starts != starts) {
+        starts = uac.starts;
+        base = all;
+    }
+    return all - base;
+}
+
+/* the USB state, AUDIO's footer: "USB: MIDI ONLY" (the safe mode), "USB: RECORDING" ("USB: RECORDING !n": n
+ * glitches), "USB: NOT RECORDING" */
+static void usb_text(char *b, unsigned max)
+{
+    if (!usb_uac_on)
+        str_cpy(b, "USB: MIDI ONLY", max);
+    else if (uac.alt && uac.flowing) {
+        uint32_t g = usb_glitches();
+        str_cpy(b, "USB: RECORDING", max);
+        if (g) {
+            str_cpy(b + str_len(b), " !", max - str_len(b));
+            fmt_int(b + str_len(b), (int32_t)(g > 999u ? 999u : g));
+        }
+    } else
+        str_cpy(b, "USB: NOT RECORDING", max);
+}
 
 static char *unum(char *b, uint32_t u)
 {
@@ -209,7 +242,7 @@ static void prm_text(char *b, uint32_t id)
     case F_SQ: cat(fix(b, 10u + (2u * v + 2u) / 5u, 10u), ":1"); break;   /* SQUISH 1.0 .. 5.0 : 1 */
     case F_PRATE: cat(fix(b, (PRATE_MHZ[v] + 5u) / 10u, 100u), " HZ"); break;   /* PHASER RATE 0 .. 5.00 Hz */
     case F_PFB: fix(b, 50u + (49u * v + 50u) / 100u, 100u); break;            /* PHASER FEEDBACK 0.50 .. 0.99 */
-    case F_ETIME: ms_text(b, (dly_ms_x10(v) + 5u) / 10u); break;               /* DELAY TIME 10 .. 750 ms */
+    case F_ETIME: ms_text(b, (dly_ms_x10(v) + 5u) / 10u); break;               /* DELAY TIME 10 .. 650 ms */
     case F_DB70: cat(snum(b, (int32_t)v - 70), " DB"); break;              /* OUTPUT -70 .. +15 dB */
     case F_MHZ: {                                /* TONE: the MIDI note as Hz (mtof) */
         uint32_t mhz = v >= 69u ? exp2_q((v - 69u) * 100u / 12u, 440000u) : exp2_neg((69u - v) * 100u / 12u, 440000u);
@@ -569,7 +602,7 @@ static const char *const HINT[NPAGES] = {
     "HOLD KEYS: THE CHORD \xB7 OCT-/+: THE KEYS' OCTAVE", "EDIT AGAIN: BORE", "EDIT AGAIN: FLUTE", HINT_NAV, HINT_NAV,
     "ARP TAP: ON / OFF \xB7 ARP + PRESETS: TEMPO", "FX AGAIN: PHASER", "FX AGAIN: DELAY \xB7 ON: FX SETUP",
     "FX AGAIN: FX SETUP \xB7 MIX 0: OFF", "FX AGAIN: DISTORTION", "GLO AGAIN: MIDI",
-    "PLAY: START / STOP \xB7 GLO AGAIN: GLOBAL"};
+    "PLAY: START / STOP \xB7 GLO AGAIN: AUDIO", "GLO AGAIN: GLOBAL"};   /* (AUDIO: the USB state, usb_text) */
 
 static uint32_t sig_foot(uint32_t a)
 {
@@ -582,6 +615,12 @@ static uint32_t sig_foot(uint32_t a)
     if (ui.page == PG_GLO)                       /* (the profile: GLOBAL's footer) */
         for (i = 0; i < NPROF; i++)
             h = sig_mix(h, snd.prof_q8[i] * 100u / 256u);
+    if (ui.page == PG_AUDIO) {                   /* (the USB state: AUDIO's footer) */
+        char u[24];
+        usb_text(u, sizeof u);
+        for (i = 0; u[i]; i++)
+            h = sig_mix(h, (uint8_t)u[i]);
+    }
     return sig_mix(sig_mix(h, (uint32_t)msg_on() << 2 | ui.msg_warn << 1 | (uint32_t)splash), rec.cap);
 }
 
@@ -606,6 +645,10 @@ static void draw_foot(uint32_t a)
     (void)a;
     if (!on && !ui.save_on && fm1_ms - ui.t0 >= SPLASH_MS && ui.page == PG_GLO) {
         prof_text(pr);
+        s = pr;
+    }
+    if (!on && !ui.save_on && fm1_ms - ui.t0 >= SPLASH_MS && ui.page == PG_AUDIO) {
+        usb_text(pr, sizeof pr);
         s = pr;
     }
     cv_begin(240, FOOT_H, T_BG);
@@ -1034,7 +1077,10 @@ static void ui_buttons(void)
     }
     if (ui.home_down && panel_held(B_HOME) && !ui.home_long && fm1_ms - ui.home_t0 >= HOLD_MS) {
         ui.home_long = 1;
-        if (!dat.is_new && preset_load(dat.cur) == 0) {
+        if (ui.home_t0 - ui.boot_ms < SAFE_WINDOW_MS && usb_uac_on) {
+            usb_uac_switch(0);                   /* the safe mode: no audio function, MIDI (and updates) only */
+            msg("USB: MIDI ONLY (AUDIO OFF)", 0);
+        } else if (!dat.is_new && preset_load(dat.cur) == 0) {
             char m[44];
             preset_name(b, dat.cur);
             cat(cat(m, "REVERTED: "), b);
@@ -1055,7 +1101,7 @@ static void ui_buttons(void)
     if (pressed & panel_mask(B_FX))              /* DISTORTION, PHASER, DELAY, FX SETUP, round */
         set_page(ui.page == PG_FX ? PG_PHASER : ui.page == PG_PHASER ? PG_DELAY : ui.page == PG_DELAY ? PG_FXS : PG_FX);
     if (pressed & panel_mask(B_GLO))
-        set_page(ui.page == PG_GLO ? PG_MIDI : PG_GLO);
+        set_page(ui.page == PG_GLO ? PG_MIDI : ui.page == PG_MIDI ? PG_AUDIO : PG_GLO);   /* GLOBAL, MIDI, AUDIO */
     if (pressed & panel_mask(B_PLAY)) {          /* the transport (seq.c seq_clock) */
         arp.play_req = 1;
         msg(arp.ext_pub ? (arp.halt_pub ? "CLOCK EXT: CONTINUE" : "CLOCK EXT: STOP") :
@@ -1131,6 +1177,7 @@ static void ui_init(void)
     ui.drawn_page = 0xFF;
     ui.page = PG_GRAINS;
     ui.t0 = fm1_ms;
+    ui.boot_ms = fm1_ms;
     ui.d_head = ui.d_read = ui.d_w0 = ui.d_w1 = -1;
     ui.cols_ok = 0;
 }
@@ -1140,6 +1187,7 @@ static void ui_frame(void)
     uint32_t pc = fl.pc_req;
     ui.frames++;
     ui_master();
+    so_set_on(prm[P_SCROUT]);                    /* AUDIO's SCREEN OUT: the screen on USB channels 3-4 */
     ui_buttons();
     ui_knobs();
     fl.keys_mute = (uint8_t)(ui.page == PG_CHORD && !ui.save_on);   /* (the keys set the chord there, no notes) */

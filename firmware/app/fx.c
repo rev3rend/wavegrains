@@ -303,13 +303,15 @@ static FM1_FPU void ph_run(float *l, float *r, uint32_t n, float depth, float ra
 
 /* ======================================================================== DELAY (Solinaesque's) ===
  * A stereo echo, at 22.05 kHz between the recorder's 4-pole low-passes at 9 kHz (down, then up: the delay's echoes
- * reach ~9 kHz; its TONE darkens them further): TIME 10..750 ms (a change glides, like tape, no click), or SYNC: a
+ * reach ~9 kHz; its TONE darkens them further): TIME 10..650 ms (a change glides, like tape, no click), or SYNC: a
  * share of the tempo (the internal one, or the incoming MIDI clock's), FEEDBACK 0..95 %, a one-pole low-pass in the
  * loop (TONE: 0 % dark .. 100 % open), MIX added to the signal. STEREO: each side its own line; PING-PONG: the input
  * (left + right) into the left line, each repeat crossing to the other side. Its lines are int16 in the pool
- * (2 x 16 640 samples at 22.05 kHz, 65 KB): a store truncates towards 0, so every tail ends in exact silence. MIX 0:
- * the lines kept current (no feedback), so turning it on starts clean. */
-#define DLY_N 16640u             /* 0.755 s at 22.05 kHz */
+ * (2 x 14 336 samples at 22.05 kHz, 56 KB): a store truncates towards 0, so every tail ends in exact silence. MIX 0:
+ * the lines kept current (no feedback), so turning it on starts clean. (1.1: 0.755 -> 0.65 s, the 9 KB the screen
+ * stream's copy needed, scrout.c; TIME's curve kept, its top 4 steps at 650 ms, no factory preset there) */
+#define DLY_N 14336u             /* 0.650 s at 22.05 kHz */
+#define DLY_MAX_X10 6500u        /* the longest TIME, ms x 10: DLY_N - 4 samples */
 #define DLY_FS 22050.0f
 static int16_t dly_buf[2][DLY_N] __attribute__((section(".pool")));
 
@@ -321,9 +323,11 @@ static struct {
     float dn[2][2][2], up[2][2][2];   /* the rate filters' states, a side each */
 } dly;
 
-static uint32_t dly_ms_x10(uint32_t v)           /* DELAY TIME: 10 ms x 75^(v / 100), x 10 (integers: the screen's too) */
+static uint32_t dly_ms_x10(uint32_t v)           /* DELAY TIME: 10 ms x 75^(v / 100), x 10, at most 650 ms (integers: the
+                                                  * screen's too) */
 {
-    return exp2_q(v * 623u / 100u, 100u);        /* (log2 75 = 6.229) */
+    uint32_t t = exp2_q(v * 623u / 100u, 100u);  /* (log2 75 = 6.229) */
+    return t > DLY_MAX_X10 ? DLY_MAX_X10 : t;
 }
 
 static uint32_t dly_len(void)                    /* the set time in samples at 22.05 kHz (SYNC: from the tempo) */
