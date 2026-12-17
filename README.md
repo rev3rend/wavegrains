@@ -1,6 +1,6 @@
 # Wavegrains
 
-An 8-voice physical-model flute feeding a granular sampler, for the **M-VAVE FM-1** pocket synthesizer. Version 1.1.
+An 8-voice physical-model flute feeding a granular sampler, for the **M-VAVE FM-1** pocket synthesizer. Version 1.2.
 
 - **Try it in your browser:** [the emulator](https://rev3rend.github.io/wavegrains/webapp/emu/)
 - **Install it on an FM-1:** [the web installer](https://rev3rend.github.io/wavegrains/webapp/installer/) (Chrome or
@@ -35,7 +35,7 @@ An 8-voice physical-model flute feeding a granular sampler, for the **M-VAVE FM-
 ## Install
 
 With the [web installer](https://rev3rend.github.io/wavegrains/webapp/installer/), or from a checkout:
-`python3 tools/fm1_install.py wavegrains-1.1.fwsc` (needs `mido` and `python-rtmidi`). The package identity is
+`python3 tools/fm1_install.py wavegrains-1.2.fwsc` (needs `mido` and `python-rtmidi`). The package identity is
 `FM-1_900`. Back to the official firmware: the installer's "Return to official V15", or
 `python3 tools/fm1_install.py --stock`. Read "Safety" below first.
 

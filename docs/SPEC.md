@@ -330,15 +330,14 @@ gen's `cycle` reads a cosine table.
 
 ### DELAY (FX 3; added 2026-12-07, Solinaesque's)
 
-A stereo echo: TIME 10..650 ms (exponential; a change glides, like tape, no click), or SYNC (FX SETUP: 1/32, 1/16T,
+A stereo echo: TIME 10..750 ms (exponential; a change glides, like tape, no click), or SYNC (FX SETUP: 1/32, 1/16T,
 1/16, 1/8T, 1/16., 1/8, 1/4T, 1/8., 1/4, 1/4. of the tempo: the internal one or the incoming MIDI clock's; limited to
-0.65 s), FEEDBACK 0..95 %, a one-pole low-pass in the loop (TONE: 0 % dark .. 100 % open), MIX added to the signal
+0.75 s), FEEDBACK 0..95 %, a one-pole low-pass in the loop (TONE: 0 % dark .. 100 % open), MIX added to the signal
 (0: off; the lines kept current). STEREO: each side its own line; PING-PONG: the input into the left line, each
 repeat crossing sides. It runs at 22.05 kHz between the recorder's 4-pole low-passes at 9 kHz (the author's choice,
 2026-12-07: ~0.75 s at half the rate rather than a shorter full-band delay or a smaller grain buffer), its lines int16
-in the pool (2 x 14 336 samples, 56 KB): every tail ends in exact silence. (1.1, 2026-12-17: 0.75 -> 0.65 s, the
-author's choice of where the screen stream's 28.8 KB copy came from; TIME keeps its curve, its top 4 steps at 650 ms;
-no factory preset reaches it.) CCs: TIME 81, FEEDBACK 82, MIX 83, TONE 84,
+in the pool (2 x 16 640 samples, 65 KB): every tail ends in exact silence. (1.1 had it at 0.65 s to make room for the
+4-bit screen copy; back to 0.75 s in 1.2, 2026-12-17, with the smaller 1-bit copy.) CCs: TIME 81, FEEDBACK 82, MIX 83, TONE 84,
 MODE 118, SYNC 119. Tested: the echo at TIME (within 2 samples), FEEDBACK's second echo at half, PING-PONG
 alternating, STEREO keeping sides, TONE darkening (−38 dB at 5 kHz after four repeats), SYNC 1/8 at 120 BPM = 250 ms,
 a tail ending in silence.
@@ -434,11 +433,13 @@ The FM-1 is also a class-compliant USB audio input (Felucca's, `firmware/src/usb
 - **Channels 1–2:** the mix at VOLUME, through the same soft clip, but before the MASTER pot (the pot sets the speaker
   only). AUDIO's OUTPUT: INTERNAL (the speaker only; the stream sends silence), USB (the stream only; the speaker
   silent), BOTH (the default).
-- **Channels 3–4:** with AUDIO's SCREEN OUT on, a copy of the screen at 6 frames a second (`firmware/src/scrout.c`,
-  [docs/SCREEN_STREAM.md](SCREEN_STREAM.md)); its palette is the theme's 16 colours. Off (the default): zeros. Never to
+- **Channels 3–4:** with AUDIO's SCREEN OUT on, a copy of the screen (`firmware/src/scrout.c`,
+  [docs/SCREEN_STREAM.md](SCREEN_STREAM.md)) in the 1-bit form (2026-12-17, `FELUCCA_SCROUT_BITS 1`): ~24 frames a
+  second, each one instant (a snapshot as each block starts: the write head's line arrives straight), in the theme's
+  background and teal; a pixel is lit when it is a fifth of the way from the background to white. 7.2 KB copy + 7.2 KB
+  snapshot (was 28.8 KB in 4-bit). Off (the default): zeros. Never to
   a speaker: it is full-scale data. In Max, [fm1screen](https://github.com/rev3rend/fm1screen)'s `fm1.screen~` shows
-  it. The screen's 28 800-byte copy is in the pool; to fit it the RAM / pool boundary moved (`firmware/app.ld`: RAM 50
-  -> 33 KiB) and the DELAY line got shorter (above).
+  it. The RAM / pool boundary moved for it in 1.1 (`firmware/app.ld`: RAM 50 -> 33 KiB).
 - AUDIO's footer shows `USB: RECORDING` while a computer records, `USB: RECORDING !n` after n glitches, `USB: NOT
   RECORDING`, or `USB: MIDI ONLY` in the safe mode.
 - **MIDI ONLY:** HOME held 0.5 s within 3 s of power-on: the plain MIDI device (Felucca 1.0's descriptors) until

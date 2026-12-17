@@ -20,4 +20,5 @@ fx_phaser 1468
 fx_delay 514
 snd_usb_tap 21
 uac_tap 19
-so_block 277
+so_block 281
+so_snap_take 4

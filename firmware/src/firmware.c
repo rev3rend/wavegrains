@@ -25,6 +25,7 @@
 #define FELUCCA_UAC 1
 #define FELUCCA_UAC_48K 0
 #define FELUCCA_UAC_CH 4         /* 4 channels: 1-2 the sound (L R), 3-4 the screen (scrout.c) */
+#define FELUCCA_SCROUT_BITS 1    /* 1 bit a pixel, 24 frames a second, tear-free (scrout.c): the grains' strip moves */
 #define FELUCCA_SCROUT 1         /* the screen as audio on channels 3-4 (scrout.c, docs/SCREEN_STREAM.md) */
 #ifndef FELUCCA_ID
 #define FELUCCA_ID "FM-1_900"    /* package identity (build.py: the .fwsc marker string); the installers check it */

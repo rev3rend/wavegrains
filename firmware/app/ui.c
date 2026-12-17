@@ -242,7 +242,7 @@ static void prm_text(char *b, uint32_t id)
     case F_SQ: cat(fix(b, 10u + (2u * v + 2u) / 5u, 10u), ":1"); break;   /* SQUISH 1.0 .. 5.0 : 1 */
     case F_PRATE: cat(fix(b, (PRATE_MHZ[v] + 5u) / 10u, 100u), " HZ"); break;   /* PHASER RATE 0 .. 5.00 Hz */
     case F_PFB: fix(b, 50u + (49u * v + 50u) / 100u, 100u); break;            /* PHASER FEEDBACK 0.50 .. 0.99 */
-    case F_ETIME: ms_text(b, (dly_ms_x10(v) + 5u) / 10u); break;               /* DELAY TIME 10 .. 650 ms */
+    case F_ETIME: ms_text(b, (dly_ms_x10(v) + 5u) / 10u); break;               /* DELAY TIME 10 .. 750 ms */
     case F_DB70: cat(snum(b, (int32_t)v - 70), " DB"); break;              /* OUTPUT -70 .. +15 dB */
     case F_MHZ: {                                /* TONE: the MIDI note as Hz (mtof) */
         uint32_t mhz = v >= 69u ? exp2_q((v - 69u) * 100u / 12u, 440000u) : exp2_neg((69u - v) * 100u / 12u, 440000u);
