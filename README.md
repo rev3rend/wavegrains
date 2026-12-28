@@ -1,5 +1,7 @@
 # Wavegrains
 
+![Overview Page](./docs/images/overview.png)
+
 An 8-voice physical-model flute feeding a granular sampler, for the **M-VAVE FM-1** pocket synthesizer. Version 1.2.
 
 - **Try it in your browser:** [the emulator](https://rev3rend.github.io/wavegrains/webapp/emu/)
