@@ -58,6 +58,30 @@ tools/        build, package, install, font generators
 .claude/      Claude Code skills: fm1-platform (rules, budgets, tests, safety), graphify (code graph)
 ```
 
+## Screens
+
+Simulated screenshots, drawn by the host tests from the firmware's own drawing code (`tests/run_tests.sh`, at 2x the display's 240 x 240).
+
+![GRAINS: the buffer and the grains, FREEZE: the buffer held, CHORD, FLUTE, DELAY, Factory preset F2 BREATH CLOUD](docs/images/overview.png)
+
+<p>
+<img src="docs/images/grains2.png" width="240" alt="GRAINS 2" title="GRAINS 2">
+<img src="docs/images/random.png" width="240" alt="RANDOM" title="RANDOM">
+<img src="docs/images/seed.png" width="240" alt="SEED" title="SEED">
+<img src="docs/images/bore.png" width="240" alt="BORE" title="BORE">
+<img src="docs/images/breath.png" width="240" alt="BREATH" title="BREATH">
+<img src="docs/images/vibrato.png" width="240" alt="VIBRATO" title="VIBRATO">
+<img src="docs/images/arp.png" width="240" alt="ARP" title="ARP">
+<img src="docs/images/distortion.png" width="240" alt="DISTORTION" title="DISTORTION">
+<img src="docs/images/phaser.png" width="240" alt="PHASER" title="PHASER">
+<img src="docs/images/fx_setup.png" width="240" alt="FX SETUP" title="FX SETUP">
+<img src="docs/images/global.png" width="240" alt="GLOBAL" title="GLOBAL">
+<img src="docs/images/midi.png" width="240" alt="MIDI" title="MIDI">
+<img src="docs/images/audio.png" width="240" alt="AUDIO: OUTPUT and SCREEN OUT" title="AUDIO: OUTPUT and SCREEN OUT">
+<img src="docs/images/lofi.png" width="240" alt="Lo-fi quality" title="Lo-fi quality">
+<img src="docs/images/saved.png" width="240" alt="A preset saved" title="A preset saved">
+</p>
+
 ## Build, test, try
 
 ```sh
