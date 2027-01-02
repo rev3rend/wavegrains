@@ -7,5 +7,6 @@
   "play": "https://rev3rend.github.io/wavegrains/webapp/emu/",
   "image": "docs/card.png",
   "color": "#41CEB4",
-  "sounds": "none – all synthesised"
+  "sounds": "none – all synthesised",
+  "verify": "hub-302e113e"
 }
