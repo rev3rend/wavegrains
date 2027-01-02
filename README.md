@@ -2,7 +2,7 @@
 
 ![Overview Page](./docs/images/overview.png)
 
-An 8-voice physical-model flute feeding a granular sampler, for the **M-VAVE FM-1** pocket synthesizer. Version 1.2.
+An 8-voice physical-model flute feeding a granular sampler, for the **M-VAVE FM-1** pocket synthesizer. Version 1.3.
 
 - **Try it in your browser:** [the emulator](https://rev3rend.github.io/wavegrains/webapp/emu/)
 - **Install it on an FM-1:** [the web installer](https://rev3rend.github.io/wavegrains/webapp/installer/) (Chrome or
@@ -37,8 +37,8 @@ An 8-voice physical-model flute feeding a granular sampler, for the **M-VAVE FM-
 ## Install
 
 With the [web installer](https://rev3rend.github.io/wavegrains/webapp/installer/), or from a checkout:
-`python3 tools/fm1_install.py wavegrains-1.2.fwsc` (needs `mido` and `python-rtmidi`). The package identity is
-`FM-1_900`. Back to the official firmware: the installer's "Return to official V15", or
+`python3 tools/fm1_install.py wavegrains-1.3.fwsc` (needs `mido` and `python-rtmidi`). The package identity is
+`FM-1_6464`. Back to the official firmware: the installer's "Return to official V15", or
 `python3 tools/fm1_install.py --stock`. Read "Safety" below first.
 
 ## Development
@@ -95,6 +95,10 @@ sh web/emu/build.sh && python3 -m http.server -d build/emu 8000   # the emulator
 
 Details: [BUILDING.md](BUILDING.md). With Claude Code, the `fm1-platform` skill holds the rules for every change.
 
+## Saving, and other firmwares on the same FM-1
+
+The FM-1 keeps saved data in a store of 36 flash slots that stays when another firmware is installed. This firmware keeps its settings in slot 0 and the user presets in slot 1. Each of its records carries this firmware's own tag, so it never reads another firmware's data as its own (it starts from its defaults instead). But saving here **overwrites** whatever another firmware kept in the same slots: Solinaesque, Attractors, Blue Vocoder, Wavegrains and Percolator all use slot 0, and most of them slot 1. Other firmwares may use these slots too. Keep the presets of one firmware before saving in another.
+
 ## Safety
 
 The FM-1 has **one firmware bank and no recovery button**. A firmware that does not start needs extra hardware to
@@ -103,7 +107,7 @@ recover. So the working order is always **host tests → browser emulator → ca
 - The platform keeps the ways back: the boot guard sends the unit to the chip's boot mode (`WL80UBOOT`) after two
   failed boots; OCT− and OCT+ held 5 s does the same on purpose; the update entry accepts a new package over USB
   while the firmware runs. Do not remove or bypass them, and do not change `firmware/loader/`, the boot guard, the
-  package identity (`FM-1_900`) or the update path.
+  package identity (`FM-1_6464`) or the update path.
 - Until this firmware has run on a real FM-1, have the recovery hardware at hand for an install:
   [FM-1-transporter](https://github.com/kurogedelic/FM-1-transporter) (a Seeed XIAO RP2040 on the FM-1's USB lines,
   which reads and writes the flash from the boot mode). Back up the flash first.

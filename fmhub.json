@@ -1,0 +1,11 @@
+{
+  "what": "An eight-voice physical-model flute feeding a granular sampler: play the flute, then freeze, stretch and scatter what it played into clouds of grains, with chords, an arpeggiator, distortion, phaser, delay and MIDI.",
+  "author": "R. Luke DuBois",
+  "kinds": [
+    "synth"
+  ],
+  "play": "https://rev3rend.github.io/wavegrains/webapp/emu/",
+  "image": "docs/card.png",
+  "color": "#41CEB4",
+  "sounds": "none – all synthesised"
+}
